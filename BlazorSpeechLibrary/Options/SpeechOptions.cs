@@ -8,7 +8,10 @@ public sealed record SpeechOptions
     public static readonly SpeechOptions Default = new();
 
     /// <summary>
-    ///     Voice to use (null = default system voice)
+    ///     Voice name. Prefer <see cref="VoiceId" />: names can repeat across engines.
+    ///     With neither set (or not found), the voice is chosen by <see cref="Language" />,
+    ///     else the default voice is used: a bundled engine's voice (e.g. Piper) for the
+    ///     browser's language when one is installed, otherwise the browser's default voice.
     /// </summary>
     public string? VoiceName { get; init; }
 
@@ -34,7 +37,9 @@ public sealed record SpeechOptions
     public float Volume { get; init; } = 1.0f;
 
     /// <summary>
-    ///     Language/locale (BCP 47 tag, e.g. "en-US")
+    ///     Language/locale (BCP 47 tag, e.g. "en-US"). Picks the voice when no voice is given or
+    ///     found: bundled engines' voices (e.g. Piper) first, so the voice is the same on every OS,
+    ///     then the browser's own voices.
     /// </summary>
     public string? Language { get; init; }
 

@@ -355,12 +355,14 @@ class SpeechController {
      * Order: exact id → exact name → language → default voice.
      * Bundled engines (e.g. Piper) win over the browser's own voices, so the
      * same voice speaks on every OS and browser; the browser's voices are the
-     * fallback. Language: bundled exact tag, bundled primary subtag, then
-     * native exact, native primary.
+     * fallback, also at runtime when a bundled engine fails. Language: bundled
+     * exact tag, bundled primary subtag, then native exact, native primary.
      * null means "native engine, its default voice".
      */
     _resolveVoice(item) {
-        const voices = this._allVoices();
+        const all = this._allVoices();
+        // A retry after a bundled engine failed (see _next) uses the browser's voices only.
+        const voices = item.nativeFallback ? all.filter(v => v.engine === NATIVE_ID) : all;
 
         if (item.voiceId) {
             const v = voices.find(x => x.id === item.voiceId);
@@ -392,9 +394,10 @@ class SpeechController {
     }
 
     /**
-     * A bundled engine's voice when there is one: the one marked default, else
-     * one matching the browser's languages, else the first. The browser's own
-     * default voice only when no bundled engine has voices.
+     * Default voice: a bundled voice marked as default, else a bundled voice
+     * for the browser's languages (in their order of preference), else the
+     * browser's own default voice. The first bundled voice only when the
+     * browser has no voices at all (OBS on Linux).
      */
     _defaultVoice(voices) {
         const bundled = voices.filter(v => v.engine !== NATIVE_ID);
@@ -405,13 +408,15 @@ class SpeechController {
             return marked;
         const nav = globalThis.navigator;
         const languages = nav?.languages?.length ? [...nav.languages] : [nav?.language].filter(Boolean);
-        for (const exact of [true, false]) {
-            for (const lang of languages) {
-                const v = pickByLang(bundled, lang, exact);
-                if (v)
-                    return v;
-            }
+        for (const lang of languages) {
+            const v = pickByLang(bundled, lang, true) ?? pickByLang(bundled, lang, false);
+            if (v)
+                return v;
         }
+        // No bundled voice speaks the user's language: the browser's default
+        // voice is the better guess, if the browser has any.
+        if (voices.some(v => v.engine === NATIVE_ID))
+            return null;
         return bundled[0];
     }
 
@@ -473,6 +478,8 @@ class SpeechController {
 
         const voice = this._resolveVoice(item);
         const provider = this.providers.get(voice?.engine ?? NATIVE_ID);
+        // Chosen by language or as the default, not asked for by id or name.
+        const automatic = !voice || !((item.voiceId && voice.id === item.voiceId) || (item.voice && voice.name === item.voice));
         if (!provider) {
             console.error("CLEAN SPEECH: no engine available for", item);
             this._next();
@@ -498,9 +505,18 @@ class SpeechController {
             onerror: err => {
                 if (stale())
                     return;
-                if (err !== "interrupted" && err !== "canceled")
+                const stopped = err === "interrupted" || err === "canceled";
+                if (!stopped)
                     console.error(`CLEAN SPEECH: '${provider.id}' failed to speak:`, err);
                 this._current = null;
+                // A bundled engine failed (missing model, blocked worker, ...): let
+                // the browser's own voice say it instead, once. Not for a voice the
+                // app asked for by id/name, and not when audio itself is blocked.
+                if (!stopped && err !== "not-allowed" && automatic && provider.id !== NATIVE_ID &&
+                    !item.nativeFallback && this._allVoices().some(v => v.engine === NATIVE_ID)) {
+                    console.warn("CLEAN SPEECH: using the browser's own voice instead.");
+                    this.queue.unshift({ ...item, nativeFallback: true });
+                }
                 this._next();
             }
         };

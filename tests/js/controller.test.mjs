@@ -119,36 +119,73 @@ A.unregisterProvider("bad");
 assert.ok(!(await A.getVoices()).some(v => v.engine === "bad"));
 assert.throws(() => A.registerProvider({ id: "native" }));
 
-// 9) default without a marked voice: browser languages pick the bundled voice, else the first one
+// 9) default without a marked voice: the browser's languages, in order, pick the bundled voice
 for (const id of ["piper", "br", "hang"])
     A.unregisterProvider(id);
-A.registerProvider(fakeProvider("eng", [{ name: "DE", lang: "de-DE", voiceUri: "de" }, { name: "CS", lang: "cs-CZ", voiceUri: "cs" }],
-    { logVoice: true }));
+A.registerProvider(fakeProvider("eng", [{ name: "DE", lang: "de-DE", voiceUri: "de" }, { name: "EN", lang: "en-US", voiceUri: "en" },
+    { name: "CS", lang: "cs-CZ", voiceUri: "cs" }], { logVoice: true }));
+let flakyError = new Error("model 404");
+const flaky = { id: "flaky", disposed: false, init: async () => {},
+    getVoices: () => [{ name: "PTX", lang: "pt-PT", voiceUri: "ptx" }],
+    speak(item, v, h) { log.push(`flaky:${item.text}`); setTimeout(() => h.onerror(flakyError), 1); },
+    cancel() {}, pause() {}, resume() {}, dispose() {} };
 const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 const setNavigator = value => Object.defineProperty(globalThis, "navigator", { value, configurable: true });
 try {
-    setNavigator({ language: "cs", languages: ["cs", "en-US"] });
+    setNavigator({ language: "cs", languages: ["cs", "en-US", "en"] });   // typical Czech browser
     log = [];
     await A.speak({ text: "d1" });
     await sleep(60);
-    assert.deepEqual(log, ["eng:d1@cs"], "browser language cs picks the Czech bundled voice");
+    assert.deepEqual(log, ["eng:d1@cs"], "first browser language (cs, by primary subtag) beats an exact en-US match");
 
     setNavigator({ language: "fr-FR", languages: ["fr-FR"] });
     log = [];
     await A.speak({ text: "d2" });
     await sleep(60);
-    assert.deepEqual(log, ["eng:d2@de"], "no language match → first bundled voice");
+    assert.deepEqual(log, ["native:d2"], "no bundled voice for the browser language → the browser's default voice");
 
-    setNavigator({ language: "cs-CZ" });   // no languages list
+    setNavigator({ language: "cs-CZ" });                                 // no languages list
     log = [];
     await A.speak({ text: "d3", lang: "de-AT" });
     await sleep(60);
     assert.deepEqual(log, ["eng:d3@de"], "explicit language beats the browser language");
+
+    // 10) a failing bundled voice chosen by language or as default → the browser's own voice says it, once
+    A.registerProvider(flaky);
+    log = [];
+    await A.speak({ text: "f1", lang: "pt-PT" });
+    await sleep(80);
+    assert.deepEqual(log, ["flaky:f1", "native:f1@PT"], "falls back to the browser voice");
+    log = [];
+    await A.speak({ text: "f2", voiceId: "flaky:ptx" });
+    await sleep(80);
+    assert.deepEqual(log, ["flaky:f2"], "no fallback for a voice asked for by id");
+    flakyError = "not-allowed";
+    log = [];
+    await A.speak({ text: "f3", lang: "pt-PT" });
+    await sleep(80);
+    assert.deepEqual(log, ["flaky:f3"], "no fallback when audio is blocked");
+    flakyError = new Error("model 404");
+
+    // 11) no browser voices at all (OBS on Linux): first bundled voice as default, no fallback attempt
+    A.dispose();
+    nativeVoices = [];
+    setNavigator({ language: "fr-FR", languages: ["fr-FR"] });
+    log = [];
+    await A.speak({ text: "n1" });
+    await sleep(60);
+    assert.deepEqual(log, ["eng:n1@de"], "no browser voices → the first bundled voice");
+    log = [];
+    await A.speak({ text: "n2", lang: "pt-PT" });
+    await sleep(80);
+    assert.deepEqual(log, ["flaky:n2"], "no fallback without browser voices");
+    assert.equal(A.getSpeaking(), false);
 } finally {
     if (realNavigator)
         Object.defineProperty(globalThis, "navigator", realNavigator);
     else
         delete globalThis.navigator;
 }
+
 console.log("ALL OK");
 process.exit(0);

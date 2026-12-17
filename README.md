@@ -135,11 +135,19 @@ await Speech.SpeakAsync("Ahoj!", new SpeechOptions { VoiceId = czech.Id });
 ```
 Bundled engines such as Piper come first, so the same voice speaks on every OS
 and browser, and the browser's own voices are the fallback. `GetVoicesAsync`
-lists bundled voices first. If the voice is not found, the library picks a voice
-matching `Language`: a bundled voice (exact tag before language only), else one
-of the browser's. Without `Language` it uses a bundled voice: the one marked as
-default, else one matching the browser's language, else the first. The
-browser's own default voice is used only when no bundled engine has voices.
+lists bundled voices first.
+
+- `VoiceId` (or `VoiceName`) picks exactly that voice, from any engine.
+- Otherwise `Language` picks a bundled voice (exact tag, then the same language
+  in another region, so `en-GB` gets an `en-US` Piper voice even when the
+  system has a British one), else one of the browser's voices.
+- With neither, the default is a bundled voice marked as default, else a
+  bundled voice for the browser's languages (in their order), else the
+  browser's default voice. Only when the browser has no voices at all (OBS on
+  Linux) is the first bundled voice used.
+- If a bundled engine fails to speak a voice it was not asked for by id or
+  name (for example a missing model file), the browser's own voice says the
+  text instead.
 
 `GetVoicesAsync` is not cached, so call it again to see engines that finished
 loading later.

@@ -43,13 +43,19 @@
     private List<VoiceInfo> _voices = [];
     private string _text = "Dobrý den. Tohle je offline český hlas Jirka.";
     private string _voiceId = "piper:cs_CZ-jirka-medium";
+    private bool _disposed;
+    private bool _subscribed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender)
             return;
         await LoadVoicesAsync();
+        // The page may have been left while the voices loaded; Dispose has run then.
+        if (_disposed)
+            return;
         Speech.SpeakingStateChanged += OnSpeakingStateChanged;
+        _subscribed = true;
     }
 
     private async Task LoadVoicesAsync()
@@ -84,11 +90,9 @@
         }
     }
 
-    private Task OnSpeakingStateChanged(bool speaking)
-    {
-        Log(speaking ? "speaking" : "idle");
-        return InvokeAsync(StateHasChanged);
-    }
+    // Log renders, so it has to run on the renderer's dispatcher.
+    private Task OnSpeakingStateChanged(bool speaking) =>
+        InvokeAsync(() => Log(speaking ? "speaking" : "idle"));
 
     private void Log(string message)
     {
@@ -100,6 +104,8 @@
 
     public void Dispose()
     {
-        Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
+        _disposed = true;
+        if (_subscribed)
+            Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
     }
 }

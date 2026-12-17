@@ -31,7 +31,9 @@ voice: bundled voices come first), one with neither voice nor language (must
 be a Piper voice), Piper with rate 1.5 and pitch 1.2, a long Czech text, and a
 stop in the middle of speech. "Start ms" is the time from the call to the
 first sound, "Total ms" until it finished, and "Detail" shows which voice
-actually spoke.
+actually spoke. The stop step also checks Piper's audio buffers: none may keep
+playing after the stop, and none may start afterwards. Its "Total ms" is the
+time from the stop call to the idle event.
 
 ## In OBS
 

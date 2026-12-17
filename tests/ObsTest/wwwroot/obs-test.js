@@ -59,3 +59,42 @@ export function installSpeechSpy() {
 export function takeSpoken() {
     return spoken.splice(0);
 }
+
+// Web Audio buffer sources that are scheduled or playing. Piper plays through
+// these, so the stop test can check the audio itself, not only the state event.
+const live = new Set();
+let cancelMark = null;
+
+export function installPlaybackSpy() {
+    const proto = globalThis.AudioBufferSourceNode?.prototype;
+    if (globalThis.__obsTestPlayback || !proto)
+        return;
+    globalThis.__obsTestPlayback = true;
+
+    const start = proto.start;
+    const stop = proto.stop;
+    proto.start = function (...args) {
+        live.add(this);
+        this.addEventListener("ended", () => live.delete(this));
+        if (cancelMark)
+            cancelMark.startedAfter++;
+        return start.apply(this, args);
+    };
+    proto.stop = function (...args) {
+        live.delete(this);
+        return stop.apply(this, args);
+    };
+}
+
+/** Call right before cancelling. Returns how many buffers were scheduled or playing. */
+export function markCancel() {
+    cancelMark = { startedAfter: 0 };
+    return live.size;
+}
+
+/** Buffers still scheduled or playing, and buffers started since markCancel(). */
+export function playbackAfterCancel() {
+    const result = { live: live.size, startedAfter: cancelMark?.startedAfter ?? 0 };
+    cancelMark = null;
+    return result;
+}

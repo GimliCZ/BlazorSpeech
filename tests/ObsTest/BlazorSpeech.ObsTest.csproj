@@ -2,7 +2,7 @@
 
     <!--
       Manual test app for OBS, Chrome and Firefox: the library, the Piper engine
-      and both voice packages from this repository. See TESTING.md.
+      and both voice packages from this repository. See README.md.
       Building it downloads the voices (Node.js + huggingface.co, first build only).
     -->
     <PropertyGroup>

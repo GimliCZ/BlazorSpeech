@@ -160,9 +160,11 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
             if (voices is null || voices.Length == 0)
                 return Array.Empty<VoiceInfo>();
 
+            // Bundled engines (e.g. Piper) first, like the voice selection in JS.
             return voices
                 .Select(dto => new VoiceInfo(dto))
-                .OrderByDescending(v => v.IsDefault)
+                .OrderBy(v => v.Engine == "native")
+                .ThenByDescending(v => v.IsDefault)
                 .ThenByDescending(v => v.IsLocalService)
                 .ThenBy(v => v.LanguageTag)
                 .ToList()

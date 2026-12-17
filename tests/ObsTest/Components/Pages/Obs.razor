@@ -56,6 +56,8 @@
     private readonly List<Row> _results = [];
     private readonly List<(bool Speaking, long At)> _transitions = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    // Cancelled when the page goes away: stops a running test instead of letting it talk on.
+    private readonly CancellationTokenSource _lifetime = new();
     private TaskCompletionSource? _changed;
 
     private IJSObjectReference? _helpers;
@@ -87,6 +89,7 @@
         _helpers = await JS.InvokeAsync<IJSObjectReference>("import", "./obs-test.js");
         await _helpers.InvokeVoidAsync("installErrorCapture");
         await _helpers.InvokeVoidAsync("installSpeechSpy");
+        await _helpers.InvokeVoidAsync("installPlaybackSpy");
         _environment = await _helpers.InvokeAsync<EnvironmentInfo>("environment");
 
         // OBS browser sources may play audio without a click; browsers need one.
@@ -105,7 +108,7 @@
 
     private async Task RunAsync()
     {
-        if (_running || _helpers is null || _environment is null)
+        if (_running || _helpers is null || _environment is null || _lifetime.IsCancellationRequested)
             return;
         _running = true;
         _results.Clear();
@@ -165,6 +168,10 @@
             _status = _results.Any(r => r.Css == "fail") ? "Done – something failed, see the table." : "Done – all ok.";
             await SaveAsync(startedAt, native);
         }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // The page was closed or left in the middle of the run.
+        }
         catch (Exception e)
         {
             Add("Test run", "FAIL", null, null, $"{e.GetType().Name}: {e.Message}");
@@ -188,7 +195,7 @@
         while (watch.Elapsed < TimeSpan.FromSeconds(5) &&
                (_voices.Count(v => v.Engine == "piper") < 2 || !_voices.Any(v => v.Engine == "native")))
         {
-            await Task.Delay(500);
+            await Task.Delay(500, _lifetime.Token);
             _voices = (await Speech.GetVoicesAsync()).ToList();
         }
 
@@ -199,7 +206,8 @@
             $"native {native.Count} [{languages}]; piper {piper.Count} [{string.Join(", ", piper.Select(v => v.Name))}]" +
             (native.Count == 0 ? "; waited 5 s for browser voices, none came" : ""));
 
-        if (!_subscribed)
+        // DisposeAsync only removes a handler that exists: don't add one after it ran.
+        if (!_subscribed && !_lifetime.IsCancellationRequested)
         {
             Speech.SpeakingStateChanged += OnSpeakingStateChanged;
             _subscribed = true;
@@ -215,11 +223,12 @@
         var watch = Stopwatch.StartNew();
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(120));
             await Piper.PreloadAsync(id, timeout.Token);
             Add($"Load {id}", "ok", null, watch.ElapsedMilliseconds, "model loaded into memory");
         }
-        catch (Exception e)
+        catch (Exception e) when (!_lifetime.IsCancellationRequested)
         {
             Add($"Load {id}", "FAIL", null, watch.ElapsedMilliseconds, $"{e.GetType().Name}: {e.Message}");
         }
@@ -231,43 +240,45 @@
     /// </summary>
     private async Task SpeakAsync(string step, string text, SpeechOptions options, string? note = null, string? expect = null)
     {
+        _lifetime.Token.ThrowIfCancellationRequested();
         _status = $"Speaking: {step}…";
         StateHasChanged();
-        if (_helpers is not null)
-            await _helpers.InvokeAsync<string[]>("takeSpoken");   // drop leftovers of earlier steps
+        await TakeSpokenAsync();   // drop leftovers of earlier steps
 
         var from = TransitionCount();
         var t0 = _clock.ElapsedMilliseconds;
         await Speech.SpeakAsync(text, options);
 
         var start = await WaitForAsync(true, from, StartTimeout);
-        if (start is null)
-        {
-            await Speech.CancelAsync();
-            Add(step, "FAIL", null, null, $"did not start within {StartTimeout.TotalSeconds:0} s. {note} {await ErrorsAsync()}");
-            return;
-        }
-
-        var end = await WaitForAsync(false, start.Value.Index + 1, EndTimeout);
+        var end = start is null ? null : await WaitForAsync(false, start.Value.Index + 1, EndTimeout);
         if (end is null)
-        {
             await Speech.CancelAsync();
-            Add(step, "FAIL", start.Value.At - t0, null, $"did not finish within {EndTimeout.TotalSeconds:0} s. {note}");
-            return;
-        }
 
+        // Errors and the voice that spoke matter most when the step timed out.
         var errors = await ErrorsAsync();
-        var spoken = _helpers is null ? [] : await _helpers.InvokeAsync<string[]>("takeSpoken");
+        var spoken = await TakeSpokenAsync();
         var voice = spoken.Length == 0 ? "unknown voice" : string.Join(", ", spoken);
         var wrongVoice = expect is not null && !(spoken.Length == 1 && spoken[0].StartsWith(expect, StringComparison.Ordinal));
-        var result = errors.Length > 0 ? "FAIL" : wrongVoice ? "FAIL: wrong voice" : "ok";
-        var detail = $"{voice}{(wrongVoice ? $" (expected {expect})" : "")}. {note} {errors}".Trim().TrimEnd('.');
-        Add(step, result, start.Value.At - t0, end.Value.At - t0, detail);
+        var timedOut = start is null ? $"did not start within {StartTimeout.TotalSeconds:0} s. "
+            : end is null ? $"did not finish within {EndTimeout.TotalSeconds:0} s. "
+            : "";
+        var result = end is null || errors.Length > 0 ? "FAIL" : wrongVoice ? "FAIL: wrong voice" : "ok";
+        var detail = $"{timedOut}{voice}{(wrongVoice ? $" (expected {expect})" : "")}. {note} {errors}".Trim().TrimEnd('.');
+        Add(step, result, start?.At - t0, end?.At - t0, detail);
     }
 
+    private sealed record Playback(int Live, int StartedAfter);
+
+    /// <summary>
+    ///     Stops Piper mid-sentence. Checks the state event and the Web Audio buffers themselves:
+    ///     none may keep playing, and none may start from chunks the worker sends after the stop.
+    /// </summary>
     private async Task StopTestAsync()
     {
         const string step = "Stop while speaking";
+        _lifetime.Token.ThrowIfCancellationRequested();
+        if (_helpers is null)
+            return;
         _status = $"{step}…";
         StateHasChanged();
 
@@ -277,16 +288,35 @@
         if (start is null)
         {
             await Speech.CancelAsync();
-            Add(step, "FAIL", null, null, "did not start");
+            Add(step, "FAIL", null, null, $"did not start within {StartTimeout.TotalSeconds:0} s. {await ErrorsAsync()}".Trim());
             return;
         }
 
-        await Task.Delay(1500);
+        await Task.Delay(1500, _lifetime.Token);
+        var playingBefore = await _helpers.InvokeAsync<int>("markCancel");
         var cancelAt = _clock.ElapsedMilliseconds;
         await Speech.CancelAsync();
         var end = await WaitForAsync(false, start.Value.Index + 1, TimeSpan.FromSeconds(5));
-        Add(step, end is null ? "FAIL" : "ok", null, end?.At - cancelAt,
-            end is null ? "still speaking 5 s after CancelAsync" : "total = ms from CancelAsync to silence");
+        await Task.Delay(500, _lifetime.Token);   // give late chunks from the worker a chance to (wrongly) play
+        var after = await _helpers.InvokeAsync<Playback>("playbackAfterCancel");
+        var errors = await ErrorsAsync();
+
+        var problems = new List<string>();
+        if (end is null)
+            problems.Add("still speaking 5 s after CancelAsync");
+        if (playingBefore == 0)
+            problems.Add("no Piper audio was playing 1.5 s after the start, so the stop could not be checked");
+        if (after.Live > 0)
+            problems.Add($"{after.Live} audio buffers still playing after the stop");
+        if (after.StartedAfter > 0)
+            problems.Add($"{after.StartedAfter} audio buffers started after the stop");
+
+        var detail = problems.Count > 0
+            ? string.Join("; ", problems)
+            : $"{playingBefore} audio buffers stopped, none started after; total = ms from CancelAsync to the idle event. " +
+              "Listen: the voice should cut off at once";
+        Add(step, problems.Count == 0 && errors.Length == 0 ? "ok" : "FAIL", null, end?.At - cancelAt,
+            $"{detail}. {errors}".Trim().TrimEnd('.'));
     }
 
     private Task OnSpeakingStateChanged(bool speaking)
@@ -311,6 +341,7 @@
         var deadline = _clock.Elapsed + timeout;
         while (true)
         {
+            _lifetime.Token.ThrowIfCancellationRequested();
             Task signal;
             lock (_transitions)
             {
@@ -327,7 +358,8 @@
             var remaining = deadline - _clock.Elapsed;
             if (remaining <= TimeSpan.Zero)
                 return null;
-            await Task.WhenAny(signal, Task.Delay(remaining));
+            // Cancelling _lifetime ends the delay; the check above then throws.
+            await Task.WhenAny(signal, Task.Delay(remaining, _lifetime.Token));
         }
     }
 
@@ -338,6 +370,9 @@
         var errors = await _helpers.InvokeAsync<string[]>("takeErrors");
         return errors.Length == 0 ? "" : "errors: " + string.Join(" | ", errors);
     }
+
+    private async Task<string[]> TakeSpokenAsync() =>
+        _helpers is null ? [] : await _helpers.InvokeAsync<string[]>("takeSpoken");
 
     private void Add(string step, string result, long? startMs, long? totalMs, string detail)
     {
@@ -374,18 +409,21 @@
 
     public async ValueTask DisposeAsync()
     {
+        // Not disposed on purpose: a run that is still unwinding may read its token.
+        _lifetime.Cancel();
         if (_subscribed)
             Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
-        if (_helpers is not null)
+        try
         {
-            try
-            {
+            // The synthesizer lives as long as the circuit: don't let a cut-off run talk on the next page.
+            if (_running)
+                await Speech.CancelAsync();
+            if (_helpers is not null)
                 await _helpers.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-                // Circuit already gone.
-            }
+        }
+        catch (Exception e) when (e is JSDisconnectedException or ObjectDisposedException)
+        {
+            // Circuit already gone.
         }
     }
 }
