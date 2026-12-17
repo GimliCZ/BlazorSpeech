@@ -1,6 +1,7 @@
 {
   "name": "blazorspeech-piper-vendor",
   "private": true,
+  "type": "module",
   "description": "Pins the browser runtimes shipped in BlazorSpeech.Piper (copied into wwwroot/vendor at build time). Not published to npm.",
   "license": "GPL-3.0-only",
   "scripts": {

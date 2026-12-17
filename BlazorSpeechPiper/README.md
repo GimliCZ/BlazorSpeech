@@ -33,7 +33,16 @@ pick it when the browser has no voice for that language.
 
 Voice URLs must be on the app's own origin (cross-origin URLs are rejected).
 `configurePiper({ maxLoadedModels })` limits how many models stay in memory
-(default 2; a model takes roughly 20–120 MB).
+(default 2; a model takes roughly 20–120 MB). A model is loaded on first use or
+with `preloadPiperVoice(key)`; text is split into sentences, and the first
+sentence plays while the rest is still being synthesized.
+
+### Audio and autoplay
+Audio plays through Web Audio. OBS browser sources may play without user
+interaction. A normal browser tab needs one click on the page first (the
+browser's autoplay policy); until then a Piper utterance fails after about
+1.5 s with the error `not-allowed`, the same as the browser's own voices, and
+the queue moves on.
 
 ### Options mapping
 - `Rate` changes Piper's speaking tempo (pitch unchanged).

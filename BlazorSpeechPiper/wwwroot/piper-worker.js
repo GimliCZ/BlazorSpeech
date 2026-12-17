@@ -7,20 +7,26 @@
 //
 // Protocol (main → worker):
 //   { type: "configure", maxLoadedModels }
-//   { type: "load",   voice }                       → { type: "loaded", key } | { type: "loadError", key, message }
-//   { type: "synth",  jobId, voice, text, lengthFactor, speakerId }
-//                                                   → { type: "chunk", jobId, samples, sampleRate }* then
-//                                                     { type: "done", jobId } | { type: "error", jobId, message }
+//   { type: "load", loadId, voice }            → { type: "loaded", loadId } | { type: "loadError", loadId, message }
+//   { type: "unload", modelId }                → { type: "unloaded", modelId }
+//   { type: "synth", jobId, voice, text, lengthFactor, speakerId }
+//                                              → { type: "chunk", jobId, samples, sampleRate }* then
+//                                                { type: "done", jobId } | { type: "error", jobId, message }
 //   { type: "cancel", jobId }
-// voice = { key, modelUrl, configUrl } (absolute URLs)
+// voice = { key, modelId, modelUrl, configUrl } (absolute URLs; modelId identifies the model files)
+// The worker also posts { type: "unloaded", modelId } when it evicts a model.
 
 import * as ort from "./vendor/ort/ort.wasm.bundle.min.mjs";
 import createPiperPhonemize from "./vendor/phonemize/piper_phonemize.mjs";
+import { splitText } from "./piper-text.js";
 
 const vendorUrl = path => new URL(`./vendor/${path}`, import.meta.url).href;
 
-/** Longest text handed to one inference run; shorter chunks start playing sooner. */
-const MAX_CHUNK_CHARS = 250;
+/**
+ * The phonemizer copies its JSON argument onto a 64 KB stack, so long texts
+ * are phonemized in batches of at most this many UTF-8 bytes.
+ */
+const MAX_PHONEMIZE_BATCH_BYTES = 8 * 1024;
 
 ort.env.wasm.wasmPaths = { wasm: vendorUrl("ort/ort-wasm-simd-threaded.wasm") };
 // Threads need cross-origin isolation (SharedArrayBuffer); OBS pages usually are not.
@@ -29,38 +35,57 @@ ort.env.wasm.numThreads = self.crossOriginIsolated
     : 1;
 ort.env.wasm.proxy = false;
 
+const CANCELLED = Symbol("cancelled");
+const utf8 = new TextEncoder();
+
 let maxLoadedModels = 2;
 
-/** key → Promise<{ session, config }>, in least-recently-used order. */
+/**
+ * modelId → { promise, refs, retired, disposed }, least recently used first.
+ * refs counts queued/running jobs; a model is released only when retired and unused.
+ */
 const models = new Map();
 
-/** Jobs cancelled by the page. */
-const cancelled = new Set();
+/** jobId → { cancelled, cancel(), signal } for queued and running jobs. */
+const jobs = new Map();
 
 /** Inference runs one job at a time (an ORT session can't run concurrently). */
 let queue = Promise.resolve();
 
 let phonemizeAssets = null;
 
-/** Voice used by the running job; never evicted while in use. */
-let activeKey = null;
-
 self.onmessage = ({ data: msg }) => {
     switch (msg?.type) {
         case "configure":
-            if (Number.isInteger(msg.maxLoadedModels) && msg.maxLoadedModels > 0)
+            if (Number.isInteger(msg.maxLoadedModels) && msg.maxLoadedModels > 0) {
                 maxLoadedModels = msg.maxLoadedModels;
+                evict();
+            }
             break;
-        case "load":
-            getModel(msg.voice).then(
-                () => post({ type: "loaded", key: msg.voice.key }),
-                err => post({ type: "loadError", key: msg.voice.key, message: describe(err) }));
+        case "load": {
+            const entry = getModel(msg.voice);
+            entry.promise.then(
+                () => post({ type: "loaded", loadId: msg.loadId }),
+                err => post({ type: "loadError", loadId: msg.loadId, message: describe(err) }));
             break;
-        case "synth":
-            queue = queue.then(() => synth(msg));
+        }
+        case "unload": {
+            const entry = models.get(msg.modelId);
+            if (entry)
+                retire(msg.modelId, entry);
             break;
+        }
+        case "synth": {
+            const job = createJob(msg.jobId);
+            // Start loading now, outside the queue; only inference is serialized.
+            const entry = getModel(msg.voice);
+            entry.refs++;
+            queue = queue.then(() => synth(msg, job, entry));
+            break;
+        }
         case "cancel":
-            cancelled.add(msg.jobId);
+            // Unknown ids (already finished jobs) are ignored, so nothing accumulates.
+            jobs.get(msg.jobId)?.cancel();
             break;
     }
 };
@@ -73,38 +98,68 @@ function describe(err) {
     return String(err?.message ?? err);
 }
 
+function createJob(jobId) {
+    let resolveCancel;
+    const job = {
+        cancelled: false,
+        signal: new Promise(resolve => { resolveCancel = resolve; }).then(() => CANCELLED)
+    };
+    job.cancel = () => {
+        job.cancelled = true;
+        resolveCancel();
+    };
+    jobs.set(jobId, job);
+    return job;
+}
+
 /* ---------- models ---------- */
 
 function getModel(voice) {
-    let entry = models.get(voice.key);
+    let entry = models.get(voice.modelId);
     if (entry) {
         // Refresh LRU position.
-        models.delete(voice.key);
-        models.set(voice.key, entry);
+        models.delete(voice.modelId);
+        models.set(voice.modelId, entry);
         return entry;
     }
 
-    entry = loadModel(voice);
-    models.set(voice.key, entry);
-    entry.catch(() => {
-        if (models.get(voice.key) === entry)
-            models.delete(voice.key);
+    entry = { promise: loadModel(voice), refs: 0, retired: false, disposed: false };
+    models.set(voice.modelId, entry);
+    entry.promise.catch(() => {
+        // Let the next request try again.
+        if (models.get(voice.modelId) === entry)
+            models.delete(voice.modelId);
     });
-
     evict();
     return entry;
 }
 
-/** Drop least-recently-used models above the limit, except the one in use. */
+/** Drop least-recently-used models above the limit, except ones jobs are waiting for. */
 function evict() {
-    for (const [key, entry] of models) {
+    for (const [modelId, entry] of models) {
         if (models.size <= maxLoadedModels)
             break;
-        if (key === activeKey)
+        if (entry.refs > 0)
             continue;
-        models.delete(key);
-        entry.then(m => m.session.release?.()).catch(() => {});
+        retire(modelId, entry);
     }
+}
+
+function retire(modelId, entry) {
+    if (models.get(modelId) === entry)
+        models.delete(modelId);
+    if (!entry.retired) {
+        entry.retired = true;
+        post({ type: "unloaded", modelId });
+    }
+    disposeIfUnused(entry);
+}
+
+function disposeIfUnused(entry) {
+    if (!entry.retired || entry.refs > 0 || entry.disposed)
+        return;
+    entry.disposed = true;
+    entry.promise.then(m => m.session.release?.()).catch(() => {});
 }
 
 async function loadModel({ key, modelUrl, configUrl }) {
@@ -156,16 +211,26 @@ async function phonemize(chunks, espeakVoice) {
     const lines = [];
     const errors = [];
 
-    const instance = await createPiperPhonemize({
-        print: line => lines.push(line),
-        printErr: line => errors.push(line),
-        locateFile: file => vendorUrl(`phonemize/${file}`),
-        getPreloadedPackage: () => data,
-        instantiateWasm(imports, receiveInstance) {
-            WebAssembly.instantiate(wasmModule, imports).then(inst => receiveInstance(inst, wasmModule));
-            return {};
-        }
-    });
+    // Emscripten only catches synchronous instantiateWasm errors; surface async ones.
+    let failInstantiate;
+    const instantiateFailed = new Promise((_, reject) => { failInstantiate = reject; });
+    instantiateFailed.catch(() => {});
+
+    const instance = await Promise.race([
+        createPiperPhonemize({
+            print: line => lines.push(line),
+            printErr: line => errors.push(line),
+            locateFile: file => vendorUrl(`phonemize/${file}`),
+            getPreloadedPackage: () => data,
+            instantiateWasm(imports, receiveInstance) {
+                WebAssembly.instantiate(wasmModule, imports)
+                    .then(inst => receiveInstance(inst, wasmModule))
+                    .catch(failInstantiate);
+                return {};
+            }
+        }),
+        instantiateFailed
+    ]);
 
     instance.callMain([
         "-l", espeakVoice,
@@ -190,22 +255,37 @@ async function phonemize(chunks, espeakVoice) {
     return results;
 }
 
+/** Group chunks so each phonemizer call stays under MAX_PHONEMIZE_BATCH_BYTES. The first chunk goes alone. */
+function* phonemizeBatches(chunks) {
+    let batch = [];
+    let bytes = 0;
+    for (let i = 0; i < chunks.length; i++) {
+        const cost = utf8.encode(JSON.stringify({ text: chunks[i] })).length + 1;
+        if (batch.length && (i === 1 || bytes + cost > MAX_PHONEMIZE_BATCH_BYTES)) {
+            yield batch;
+            batch = [];
+            bytes = 0;
+        }
+        batch.push(chunks[i]);
+        bytes += cost;
+    }
+    if (batch.length)
+        yield batch;
+}
+
 /* ---------- synthesis ---------- */
 
-async function synth({ jobId, voice, text, lengthFactor, speakerId }) {
-    if (cancelled.delete(jobId))
-        return;
-
-    activeKey = voice.key;
+async function synth({ jobId, text, lengthFactor, speakerId }, job, entry) {
     try {
-        const { session, config } = await getModel(voice);
-        const chunks = splitText(text);
-        if (chunks.length === 0) {
-            post({ type: "done", jobId });
+        if (job.cancelled)
             return;
-        }
 
-        const ids = await phonemize(chunks, config.espeak?.voice ?? "en-us");
+        const model = await Promise.race([entry.promise, job.signal]);
+        if (model === CANCELLED || job.cancelled)
+            return;
+
+        const { session, config } = model;
+        const chunks = splitText(text);
         const inference = config.inference ?? {};
         const factor = Number.isFinite(lengthFactor) && lengthFactor > 0 ? lengthFactor : 1;
         const scales = new Float32Array([
@@ -215,86 +295,46 @@ async function synth({ jobId, voice, text, lengthFactor, speakerId }) {
         ]);
         const sampleRate = config.audio?.sample_rate ?? 22050;
         const multiSpeaker = session.inputNames.includes("sid");
+        const espeakVoice = config.espeak?.voice ?? "en-us";
 
-        for (const phonemeIds of ids) {
-            if (cancelled.has(jobId))
-                break;
-            if (phonemeIds.length === 0)
-                continue;
+        for (const batch of phonemizeBatches(chunks)) {
+            const ids = await Promise.race([phonemize(batch, espeakVoice), job.signal]);
+            if (ids === CANCELLED || job.cancelled)
+                return;
 
-            const feeds = {
-                input: new ort.Tensor("int64", BigInt64Array.from(phonemeIds, BigInt), [1, phonemeIds.length]),
-                input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(phonemeIds.length)), [1]),
-                scales: new ort.Tensor("float32", scales, [3])
-            };
-            if (multiSpeaker)
-                feeds.sid = new ort.Tensor("int64", BigInt64Array.of(BigInt(speakerId ?? 0)), [1]);
+            for (const phonemeIds of ids) {
+                if (job.cancelled)
+                    return;
+                if (phonemeIds.length === 0)
+                    continue;
 
-            const results = await session.run(feeds);
-            const output = results.output ?? results[session.outputNames[0]];
-            // Copy into an own buffer so it can be transferred without touching WASM memory.
-            const samples = Float32Array.from(output.data);
+                const feeds = {
+                    input: new ort.Tensor("int64", BigInt64Array.from(phonemeIds, BigInt), [1, phonemeIds.length]),
+                    input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(phonemeIds.length)), [1]),
+                    scales: new ort.Tensor("float32", scales, [3])
+                };
+                if (multiSpeaker)
+                    feeds.sid = new ort.Tensor("int64", BigInt64Array.of(BigInt(speakerId ?? 0)), [1]);
 
-            if (cancelled.has(jobId))
-                break;
-            post({ type: "chunk", jobId, samples, sampleRate }, [samples.buffer]);
+                const results = await session.run(feeds);
+                const output = results.output ?? results[session.outputNames[0]];
+                // Copy into an own buffer so it can be transferred without touching WASM memory.
+                const samples = Float32Array.from(output.data);
+
+                if (job.cancelled)
+                    return;
+                post({ type: "chunk", jobId, samples, sampleRate }, [samples.buffer]);
+            }
         }
 
-        if (!cancelled.has(jobId))
-            post({ type: "done", jobId });
+        post({ type: "done", jobId });
     } catch (err) {
-        if (!cancelled.has(jobId))
+        if (!job.cancelled)
             post({ type: "error", jobId, message: describe(err) });
     } finally {
-        cancelled.delete(jobId);
-        activeKey = null;
+        jobs.delete(jobId);
+        entry.refs--;
+        disposeIfUnused(entry);
         evict();
     }
-}
-
-/**
- * Split text into sentence-sized chunks of at most MAX_CHUNK_CHARS, so the
- * first sentence plays while the rest is still being synthesized.
- */
-function splitText(text) {
-    const trimmed = String(text ?? "").trim();
-    if (!trimmed)
-        return [];
-
-    const sentences = trimmed.match(/[^.!?…\n]+[.!?…]*\s*|[.!?…\n]+\s*/g) ?? [trimmed];
-    const chunks = [];
-    let current = "";
-
-    const flush = () => {
-        const c = current.trim();
-        if (c)
-            chunks.push(c);
-        current = "";
-    };
-
-    for (const sentence of sentences) {
-        if (sentence.length > MAX_CHUNK_CHARS) {
-            flush();
-            let piece = "";
-            for (const word of sentence.split(/\s+/)) {
-                if (!word)
-                    continue;
-                if (piece && piece.length + 1 + word.length > MAX_CHUNK_CHARS) {
-                    chunks.push(piece);
-                    piece = word;
-                } else {
-                    piece = piece ? `${piece} ${word}` : word;
-                }
-            }
-            current = piece;
-            continue;
-        }
-
-        // Keep the first chunk short (one sentence) for low latency.
-        if (current && (chunks.length === 0 || current.length + sentence.length > MAX_CHUNK_CHARS))
-            flush();
-        current += sentence;
-    }
-    flush();
-    return chunks;
 }

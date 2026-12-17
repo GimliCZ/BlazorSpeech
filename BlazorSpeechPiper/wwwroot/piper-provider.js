@@ -22,12 +22,18 @@
 //   rate   → Piper length_scale (tempo changes, pitch stays)
 //   pitch  → playback rate, with length_scale compensating so tempo stays (approximation)
 //   volume → gain
+// Audio needs a running AudioContext. OBS allows that without user interaction;
+// a normal browser tab needs a click on the page first. If audio stays blocked,
+// the utterance fails with error "not-allowed" (like the browser's own voices).
 
 import { registerProvider } from "../BlazorSpeech/BlazorSpeechLibrary/cleanspeech.min.js";
 
 const ENGINE_ID = "piper";
 const INSTANCE_KEY = Symbol.for("BlazorSpeech.piper");
 const KEY_PATTERN = /^[A-Za-z0-9_.\-]+$/;
+
+/** How long a blocked (autoplay policy) AudioContext may stay suspended before the utterance fails. */
+const AUTOPLAY_TIMEOUT_MS = 1500;
 
 const clamp = (value, min, max, fallback) =>
     typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -55,13 +61,15 @@ export class PiperProvider {
 
         /** @type {Map<string, object>} key → voice descriptor */
         this._voices = new Map();
-        /** @type {Map<string, {promise: Promise<void>, resolve: Function, reject: Function}>} */
+        /** @type {Map<string, object>} key → { id, modelId, promise, resolve, reject, settled } */
         this._loads = new Map();
+        this._loadSeq = 0;
 
         this._worker = null;
         this._audio = null;
         this._job = null;
         this._jobSeq = 0;
+        this._paused = false;
         this._disposed = false;
     }
 
@@ -98,19 +106,23 @@ export class PiperProvider {
             }
         }
 
-        const previous = this._voices.get(voice.key);
-        if (previous && (previous.modelUrl !== modelUrl || previous.configUrl !== configUrl))
-            this._loads.delete(voice.key);
-
-        this._voices.set(voice.key, {
+        const descriptor = {
             key: voice.key,
             name: voice.name,
             lang: voice.lang,
             modelUrl,
             configUrl,
+            modelId: `${modelUrl}|${configUrl}`,
             speakerId: Number.isInteger(voice.speakerId) ? voice.speakerId : undefined,
             isDefault: !!voice.isDefault
-        });
+        };
+
+        const previous = this._voices.get(voice.key);
+        this._voices.set(voice.key, descriptor);
+        if (previous && previous.modelId !== descriptor.modelId) {
+            this._dropLoad(voice.key, "replaced");
+            this._unloadIfUnused(previous.modelId);
+        }
         this.onvoiceschanged?.();
 
         if (voice.preload)
@@ -118,9 +130,12 @@ export class PiperProvider {
     }
 
     removeVoice(key) {
-        if (!this._voices.delete(key))
+        const previous = this._voices.get(key);
+        if (!previous)
             return;
-        this._loads.delete(key);
+        this._voices.delete(key);
+        this._dropLoad(key, "removed");
+        this._unloadIfUnused(previous.modelId);
         this.onvoiceschanged?.();
     }
 
@@ -129,22 +144,28 @@ export class PiperProvider {
      * @returns {Promise<void>}
      */
     preload(key) {
-        this._throwIfDisposed();
-        const voice = this._voices.get(key);
-        if (!voice)
-            return Promise.reject(new Error(`Unknown Piper voice '${key}'`));
+        try {
+            this._throwIfDisposed();
+            const voice = this._voices.get(key);
+            if (!voice)
+                throw new Error(`Unknown Piper voice '${key}'`);
 
-        let load = this._loads.get(key);
-        if (!load) {
-            load = {};
+            const existing = this._loads.get(key);
+            if (existing)
+                return existing.promise;
+
+            const load = { id: ++this._loadSeq, modelId: voice.modelId, settled: false };
             load.promise = new Promise((resolve, reject) => {
-                load.resolve = resolve;
-                load.reject = reject;
+                load.resolve = () => { load.settled = true; resolve(); };
+                load.reject = err => { load.settled = true; reject(err); };
             });
+            // Store only after the message is out, so a failed worker start can be retried.
+            this._post({ type: "load", loadId: load.id, voice: this._workerVoice(voice) });
             this._loads.set(key, load);
-            this._post({ type: "load", voice: this._workerVoice(voice) });
+            return load.promise;
+        } catch (err) {
+            return Promise.reject(err);
         }
-        return load.promise;
     }
 
     /* ---------- provider contract ---------- */
@@ -179,7 +200,14 @@ export class PiperProvider {
         const pitch = clamp(item.pitch, 0.5, 2, 1);
         const volume = clamp(item.volume, 0, 1, 1);
 
-        const ctx = this._audioContext();
+        let ctx;
+        try {
+            ctx = this._audioContext();
+        } catch (err) {
+            handlers.onerror(err);
+            return;
+        }
+
         const gain = ctx.createGain();
         gain.gain.value = volume;
         gain.connect(ctx.destination);
@@ -193,22 +221,25 @@ export class PiperProvider {
             sources: new Set(),
             nextTime: 0,
             started: false,
-            synthDone: false
+            synthDone: false,
+            autoplayTimer: null
         };
         this._job = job;
+        this._paused = false;
+        this._startAudio(job);
 
-        // Autoplay policies may start the context suspended.
-        if (ctx.state === "suspended")
-            ctx.resume().catch(() => {});
-
-        this._post({
-            type: "synth",
-            jobId: job.id,
-            voice: this._workerVoice(descriptor),
-            text: item.text,
-            lengthFactor: pitch / rate,
-            speakerId: descriptor.speakerId
-        });
+        try {
+            this._post({
+                type: "synth",
+                jobId: job.id,
+                voice: this._workerVoice(descriptor),
+                text: item.text,
+                lengthFactor: pitch / rate,
+                speakerId: descriptor.speakerId
+            });
+        } catch (err) {
+            this._fail(job, err);
+        }
     }
 
     cancel() {
@@ -221,13 +252,18 @@ export class PiperProvider {
     }
 
     pause() {
-        if (this._audio && this._audio.state === "running")
-            this._audio.suspend().catch(() => {});
+        // Always call suspend(): AudioContext.state changes only after the
+        // promise settles, so it can't tell whether a resume() is still pending.
+        this._paused = true;
+        this._audio?.suspend().catch(() => {});
     }
 
     resume() {
-        if (this._audio && this._audio.state === "suspended")
-            this._audio.resume().catch(() => {});
+        this._paused = false;
+        if (this._job)
+            this._startAudio(this._job);
+        else
+            this._audio?.resume().catch(() => {});
     }
 
     dispose() {
@@ -237,8 +273,10 @@ export class PiperProvider {
         this._disposed = true;
         this._worker?.terminate();
         this._worker = null;
-        for (const load of this._loads.values())
-            load.reject(new Error("Piper engine disposed"));
+        for (const load of this._loads.values()) {
+            if (!load.settled)
+                load.reject(new Error("Piper engine disposed"));
+        }
         this._loads.clear();
         this._audio?.close().catch(() => {});
         this._audio = null;
@@ -257,21 +295,66 @@ export class PiperProvider {
     }
 
     _workerVoice(descriptor) {
-        return { key: descriptor.key, modelUrl: descriptor.modelUrl, configUrl: descriptor.configUrl };
+        return {
+            key: descriptor.key,
+            modelId: descriptor.modelId,
+            modelUrl: descriptor.modelUrl,
+            configUrl: descriptor.configUrl
+        };
+    }
+
+    _dropLoad(key, reason) {
+        const load = this._loads.get(key);
+        if (!load)
+            return;
+        this._loads.delete(key);
+        if (!load.settled)
+            load.reject(new Error(`Piper voice '${key}' was ${reason} before it finished loading`));
+    }
+
+    _unloadIfUnused(modelId) {
+        for (const voice of this._voices.values()) {
+            if (voice.modelId === modelId)
+                return;
+        }
+        this._worker?.postMessage({ type: "unload", modelId });
     }
 
     _audioContext() {
-        if (!this._audio || this._audio.state === "closed")
+        if (!this._audio || this._audio.state === "closed") {
             this._audio = new AudioContext();
+            this._audio.onstatechange = () => {
+                if (this._job)
+                    this._maybeStart(this._job);
+            };
+        }
         return this._audio;
+    }
+
+    /** Resume audio and fail the job if the autoplay policy keeps it suspended. */
+    _startAudio(job) {
+        const ctx = this._audio;
+        if (!ctx)
+            return;
+        // Always call resume(): it also undoes a suspend() that is still pending.
+        ctx.resume().catch(() => {});
+        clearTimeout(job.autoplayTimer);
+        job.autoplayTimer = setTimeout(() => {
+            if (this._job === job && !this._paused && ctx.state !== "running") {
+                console.warn("CLEAN SPEECH: Piper audio is blocked by the browser's autoplay policy; " +
+                    "the page needs a user gesture first.");
+                this._fail(job, "not-allowed");
+            }
+        }, AUTOPLAY_TIMEOUT_MS);
     }
 
     _post(message) {
         if (!this._worker) {
-            this._worker = new Worker(new URL("./piper-worker.js", import.meta.url), { type: "module" });
-            this._worker.onmessage = ev => this._onWorkerMessage(ev.data);
-            this._worker.onerror = ev => this._onWorkerCrash(ev);
-            this._worker.postMessage({ type: "configure", maxLoadedModels: this._options.maxLoadedModels });
+            const worker = new Worker(new URL("./piper-worker.js", import.meta.url), { type: "module" });
+            worker.onmessage = ev => this._onWorkerMessage(ev.data);
+            worker.onerror = ev => this._onWorkerCrash(ev);
+            worker.postMessage({ type: "configure", maxLoadedModels: this._options.maxLoadedModels });
+            this._worker = worker;
         }
         this._worker.postMessage(message);
     }
@@ -279,14 +362,25 @@ export class PiperProvider {
     _onWorkerMessage(msg) {
         switch (msg?.type) {
             case "loaded":
-                this._loads.get(msg.key)?.resolve();
+            case "loadError":
+                for (const [key, load] of this._loads) {
+                    if (load.id !== msg.loadId)
+                        continue;
+                    if (msg.type === "loaded") {
+                        load.resolve();
+                    } else {
+                        this._loads.delete(key);
+                        load.reject(new Error(msg.message));
+                    }
+                }
                 break;
-            case "loadError": {
-                const load = this._loads.get(msg.key);
-                this._loads.delete(msg.key);
-                load?.reject(new Error(msg.message));
+            case "unloaded":
+                // The worker dropped the model; a later preload must load it again.
+                for (const [key, load] of this._loads) {
+                    if (load.modelId === msg.modelId && load.settled)
+                        this._loads.delete(key);
+                }
                 break;
-            }
             case "chunk":
                 this._playChunk(msg);
                 break;
@@ -309,8 +403,10 @@ export class PiperProvider {
         console.error("CLEAN SPEECH:", error);
         this._worker?.terminate();
         this._worker = null;
-        for (const load of this._loads.values())
-            load.reject(error);
+        for (const load of this._loads.values()) {
+            if (!load.settled)
+                load.reject(error);
+        }
         this._loads.clear();
         if (this._job)
             this._fail(this._job, error);
@@ -340,16 +436,23 @@ export class PiperProvider {
         };
         source.start(startAt);
 
-        if (!job.started) {
-            job.started = true;
-            job.handlers.onstart();
-        }
+        this._maybeStart(job);
+    }
+
+    /** Report start once audio is actually able to play. */
+    _maybeStart(job) {
+        if (job.started || this._job !== job || job.sources.size === 0 || this._audio?.state !== "running")
+            return;
+        job.started = true;
+        clearTimeout(job.autoplayTimer);
+        job.handlers.onstart();
     }
 
     _finishIfDone(job) {
         if (this._job !== job || !job.synthDone || job.sources.size > 0)
             return;
         this._job = null;
+        clearTimeout(job.autoplayTimer);
         job.gain.disconnect();
         job.handlers.onend();
     }
@@ -357,11 +460,13 @@ export class PiperProvider {
     _fail(job, error) {
         if (this._job === job)
             this._job = null;
+        this._worker?.postMessage({ type: "cancel", jobId: job.id });
         this._stopJobAudio(job);
         job.handlers.onerror(error);
     }
 
     _stopJobAudio(job) {
+        clearTimeout(job.autoplayTimer);
         for (const source of job.sources) {
             source.onended = null;
             try {

@@ -35,28 +35,26 @@
 
     <!--
       wwwroot/vendor (ONNX Runtime Web + piper_phonemize/espeak-ng, ~33 MB) is not
-      committed. It is copied from the npm packages pinned in package.json the
-      first time the project builds (needs Node.js 18+). Run `npm ci && npm run vendor`
-      to refresh it manually.
+      committed. It is copied from the npm packages pinned in package-lock.json on
+      the first build and again whenever package-lock.json or the copy script
+      changes (needs Node.js 18+ and npm). Manual refresh: `npm ci && npm run vendor`.
+      npm runs with ignore-scripts: only files are copied, no package code runs.
     -->
     <PropertyGroup>
-        <PiperVendorDir>$(MSBuildProjectDirectory)\wwwroot\vendor</PiperVendorDir>
-        <PiperVendorMissing Condition="!Exists('$(PiperVendorDir)\versions.json')">true</PiperVendorMissing>
+        <PiperVendorMissing Condition="!Exists('$(MSBuildProjectDirectory)\wwwroot\vendor\versions.json')">true</PiperVendorMissing>
     </PropertyGroup>
 
     <Target Name="PiperRestoreVendorAssets"
             BeforeTargets="BeforeBuild;ResolveStaticWebAssetsInputs;ResolveProjectStaticWebAssets"
-            Condition="'$(PiperVendorMissing)' == 'true'">
-        <Message Importance="high" Text="BlazorSpeech.Piper: restoring vendor runtime from npm (first build only)..." />
-        <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(MSBuildProjectDirectory)" />
+            Inputs="$(MSBuildProjectDirectory)\package-lock.json;$(MSBuildProjectDirectory)\tools\copy-vendor-assets.mjs"
+            Outputs="$(MSBuildProjectDirectory)\wwwroot\vendor\versions.json">
+        <Message Importance="high" Text="BlazorSpeech.Piper: copying vendor runtime from npm into wwwroot/vendor..." />
+        <Exec Command="npm ci --ignore-scripts --no-audit --no-fund" WorkingDirectory="$(MSBuildProjectDirectory)" />
         <Exec Command="node tools/copy-vendor-assets.mjs" WorkingDirectory="$(MSBuildProjectDirectory)" />
-        <!-- The files did not exist when the project was evaluated; add them now so they become static web assets. -->
-        <ItemGroup>
+        <!-- Files created during this build were not seen at evaluation; add them so they become static web assets. -->
+        <ItemGroup Condition="'$(PiperVendorMissing)' == 'true'">
             <Content Include="wwwroot\vendor\**\*" />
         </ItemGroup>
-        <PropertyGroup>
-            <PiperVendorMissing>false</PiperVendorMissing>
-        </PropertyGroup>
     </Target>
 
 </Project>
