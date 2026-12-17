@@ -25,6 +25,7 @@ export function environment() {
         obsPluginVersion: globalThis.obsstudio?.pluginVersion ?? null,
         userAgent: navigator.userAgent,
         language: navigator.language,
+        languages: navigator.languages?.length ? [...navigator.languages] : [navigator.language],
         crossOriginIsolated: !!globalThis.crossOriginIsolated,
         hasSpeechSynthesis: "speechSynthesis" in globalThis,
         url: location.href
@@ -53,6 +54,15 @@ export function installSpeechSpy() {
             spoken.push(`piper: ${voice?.name ?? "default"}`);
             return speak(item, voice, handlers);
         };
+        // The stop test measures from the moment Piper is actually told to stop.
+        const cancel = piper.cancel.bind(piper);
+        piper.cancel = () => {
+            if (cancelArmed) {
+                cancelArmed = false;
+                cancelMark = { liveBefore: live.size, startedAfter: 0 };
+            }
+            return cancel();
+        };
     }
 }
 
@@ -63,6 +73,7 @@ export function takeSpoken() {
 // Web Audio buffer sources that are scheduled or playing. Piper plays through
 // these, so the stop test can check the audio itself, not only the state event.
 const live = new Set();
+let cancelArmed = false;
 let cancelMark = null;
 
 export function installPlaybackSpy() {
@@ -86,15 +97,16 @@ export function installPlaybackSpy() {
     };
 }
 
-/** Call right before cancelling. Returns how many buffers were scheduled or playing. */
-export function markCancel() {
-    cancelMark = { startedAfter: 0 };
-    return live.size;
+/** Makes the next Piper cancel() record the buffers playing and count the ones started after it. */
+export function armCancelCheck() {
+    cancelArmed = true;
+    cancelMark = null;
 }
 
-/** Buffers still scheduled or playing, and buffers started since markCancel(). */
+/** Buffers playing at Piper's cancel(), still playing now, and started since; null if it wasn't called. */
 export function playbackAfterCancel() {
-    const result = { live: live.size, startedAfter: cancelMark?.startedAfter ?? 0 };
+    const mark = cancelMark;
+    cancelArmed = false;
     cancelMark = null;
-    return result;
+    return mark && { liveBefore: mark.liveBefore, live: live.size, startedAfter: mark.startedAfter };
 }

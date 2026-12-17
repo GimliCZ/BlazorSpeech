@@ -140,14 +140,19 @@ lists bundled voices first.
 - `VoiceId` (or `VoiceName`) picks exactly that voice, from any engine.
 - Otherwise `Language` picks a bundled voice (exact tag, then the same language
   in another region, so `en-GB` gets an `en-US` Piper voice even when the
-  system has a British one), else one of the browser's voices.
+  system has a British one), else one of the browser's voices. Where a region
+  means another spoken language (`zh-HK` is Cantonese, `zh-CN` Mandarin), a
+  bundled voice for the other region would still win: ask for such voices by
+  `VoiceId`.
 - With neither, the default is a bundled voice marked as default, else a
   bundled voice for the browser's languages (in their order), else the
   browser's default voice. Only when the browser has no voices at all (OBS on
   Linux) is the first bundled voice used.
-- If a bundled engine fails to speak a voice it was not asked for by id or
-  name (for example a missing model file), the browser's own voice says the
-  text instead.
+- If a bundled engine fails before anything is heard, on a voice it was not
+  asked for by id or name (for example a missing model file, or audio that
+  the browser blocks until a click), the browser's own voice says the text
+  instead. Not when part of the text was already heard (it would repeat), and
+  not while paused.
 
 `GetVoicesAsync` is not cached, so call it again to see engines that finished
 loading later.

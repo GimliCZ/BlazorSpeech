@@ -27,8 +27,9 @@ The automatic test lists all voices (the browser's own and Piper's), loads
 both Piper models, then speaks: Piper Czech, Piper English, the browser's
 English and Czech voices (skipped when missing), a sentence chosen only by
 language `cs-CZ` (must be Piper's Jirka even when the system has a Czech
-voice: bundled voices come first), one with neither voice nor language (must
-be a Piper voice), Piper with rate 1.5 and pitch 1.2, a long Czech text, and a
+voice: bundled voices come first), one with neither voice nor language (a
+Piper voice when one speaks a language of the browser, otherwise the browser's
+default voice), Piper with rate 1.5 and pitch 1.2, a long Czech text, and a
 stop in the middle of speech. "Start ms" is the time from the call to the
 first sound, "Total ms" until it finished, and "Detail" shows which voice
 actually spoke. The stop step also checks Piper's audio buffers: none may keep

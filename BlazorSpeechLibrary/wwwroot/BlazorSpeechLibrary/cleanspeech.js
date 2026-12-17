@@ -314,8 +314,10 @@ class SpeechController {
         return Promise.all(waits).then(() => undefined);
     }
 
-    /** All voices from all providers, tagged with engine and a unique id. */
-    /** Voices of bundled engines (e.g. Piper) first, then the browser's own. */
+    /**
+     * All voices from all providers, tagged with engine and a unique id.
+     * Voices of bundled engines (e.g. Piper) first, then the browser's own.
+     */
     _allVoices() {
         const result = [];
         const providers = [...this.providers.values()];
@@ -493,7 +495,10 @@ class SpeechController {
 
         const handlers = {
             onstart: () => {
-                if (!stale() && !this._paused)
+                if (stale())
+                    return;
+                current.started = true;
+                if (!this._paused)
                     this._setSpeaking(true);
             },
             onend: () => {
@@ -509,10 +514,13 @@ class SpeechController {
                 if (!stopped)
                     console.error(`CLEAN SPEECH: '${provider.id}' failed to speak:`, err);
                 this._current = null;
-                // A bundled engine failed (missing model, blocked worker, ...): let
-                // the browser's own voice say it instead, once. Not for a voice the
-                // app asked for by id/name, and not when audio itself is blocked.
-                if (!stopped && err !== "not-allowed" && automatic && provider.id !== NATIVE_ID &&
+                // A bundled engine failed before anything was heard (missing model,
+                // blocked worker, Web Audio blocked until a click, ...): let the
+                // browser's own voice say it instead, once. Where the browser blocks
+                // its own voice too, that try fails with its own error. Not for a
+                // voice the app asked for by id/name, not after part of the text was
+                // heard (it would be repeated), and not while paused.
+                if (!stopped && automatic && !current.started && !this._paused && provider.id !== NATIVE_ID &&
                     !item.nativeFallback && this._allVoices().some(v => v.engine === NATIVE_ID)) {
                     console.warn("CLEAN SPEECH: using the browser's own voice instead.");
                     this.queue.unshift({ ...item, nativeFallback: true });

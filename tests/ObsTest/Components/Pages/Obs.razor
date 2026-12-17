@@ -77,6 +77,7 @@
         string? ObsPluginVersion,
         string UserAgent,
         string Language,
+        string[] Languages,
         bool CrossOriginIsolated,
         bool HasSpeechSynthesis,
         string Url);
@@ -120,7 +121,8 @@
             await _helpers.InvokeAsync<string[]>("takeErrors");
             await _helpers.InvokeAsync<string[]>("takeSpoken");
             Add("Environment", "ok", null, null,
-                (_environment.ObsPluginVersion is { } obs ? $"OBS browser plugin {obs}; " : "") + _environment.UserAgent);
+                (_environment.ObsPluginVersion is { } obs ? $"OBS browser plugin {obs}; " : "") +
+                $"languages {string.Join(", ", _environment.Languages)}; {_environment.UserAgent}");
 
             await LoadVoicesAsync();
             var native = _voices.Where(v => v.Engine == "native").ToList();
@@ -150,8 +152,9 @@
             // Bundled engines come first: Piper must win even when the system has a Czech voice.
             await SpeakAsync("Language cs-CZ only", "Tuhle větu vybral jen jazyk, bez konkrétního hlasu.",
                 new SpeechOptions { Language = "cs-CZ" }, expect: "piper: Jirka (Piper)");
+            var (defaultEngine, why) = ExpectedDefault(native);
             await SpeakAsync("No voice, no language", "Default voice. Výchozí hlas.",
-                new SpeechOptions(), expect: "piper:");
+                new SpeechOptions(), why, defaultEngine);
 
             await SpeakAsync("Piper rate 1.5, pitch 1.2", "Faster and a little higher, but still clear.",
                 new SpeechOptions { VoiceId = PiperEnglish, Rate = 1.5f, Pitch = 1.2f }, expect: "piper: LJSpeech (Piper)");
@@ -168,9 +171,10 @@
             _status = _results.Any(r => r.Css == "fail") ? "Done – something failed, see the table." : "Done – all ok.";
             await SaveAsync(startedAt, native);
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        catch (Exception) when (_lifetime.IsCancellationRequested)
         {
-            // The page was closed or left in the middle of the run.
+            // The page was closed or left in the middle of the run: whatever failed after that
+            // (cancelled waits, disposed helpers) is not a test result.
         }
         catch (Exception e)
         {
@@ -182,6 +186,25 @@
             _running = false;
             StateHasChanged();
         }
+    }
+
+    /// <summary>
+    ///     The engine the library picks with neither voice nor language (_defaultVoice in cleanspeech.js):
+    ///     Piper when a Piper voice is marked default or speaks one of the browser's languages, or when
+    ///     the browser has no voices at all; otherwise the browser's default voice.
+    /// </summary>
+    private (string Engine, string Why) ExpectedDefault(List<VoiceInfo> native)
+    {
+        static string Primary(string tag) => tag.Replace('_', '-').Split('-')[0].ToLowerInvariant();
+        var piper = _voices.Where(v => v.Engine == "piper").ToList();
+        var browser = _environment?.Languages ?? [];
+        if (piper.Any(v => v.IsDefault))
+            return ("piper:", "a Piper voice is marked default");
+        if (browser.FirstOrDefault(l => piper.Any(v => Primary(v.LanguageTag) == Primary(l))) is { } covered)
+            return ("piper:", $"Piper speaks the browser language {covered}");
+        return native.Count == 0
+            ? ("piper:", "the browser has no voices")
+            : ("native:", $"no Piper voice for the browser languages {string.Join(", ", browser)}");
     }
 
     private async Task LoadVoicesAsync()
@@ -247,7 +270,8 @@
 
         var from = TransitionCount();
         var t0 = _clock.ElapsedMilliseconds;
-        await Speech.SpeakAsync(text, options);
+        // The token keeps a run cut short by leaving the page from starting this sentence.
+        await Speech.SpeakAsync(text, options, _lifetime.Token);
 
         var start = await WaitForAsync(true, from, StartTimeout);
         var end = start is null ? null : await WaitForAsync(false, start.Value.Index + 1, EndTimeout);
@@ -267,11 +291,12 @@
         Add(step, result, start?.At - t0, end?.At - t0, detail);
     }
 
-    private sealed record Playback(int Live, int StartedAfter);
+    private sealed record Playback(int LiveBefore, int Live, int StartedAfter);
 
     /// <summary>
-    ///     Stops Piper mid-sentence. Checks the state event and the Web Audio buffers themselves:
-    ///     none may keep playing, and none may start from chunks the worker sends after the stop.
+    ///     Stops Piper mid-sentence. Checks the state event and the Web Audio buffers themselves,
+    ///     counted from the moment Piper's cancel() runs: none may keep playing, and none may start
+    ///     from chunks the worker sends after the stop.
     /// </summary>
     private async Task StopTestAsync()
     {
@@ -283,7 +308,7 @@
         StateHasChanged();
 
         var from = TransitionCount();
-        await Speech.SpeakAsync(LongCzech, new SpeechOptions { VoiceId = PiperCzech });
+        await Speech.SpeakAsync(LongCzech, new SpeechOptions { VoiceId = PiperCzech }, _lifetime.Token);
         var start = await WaitForAsync(true, from, StartTimeout);
         if (start is null)
         {
@@ -293,27 +318,29 @@
         }
 
         await Task.Delay(1500, _lifetime.Token);
-        var playingBefore = await _helpers.InvokeAsync<int>("markCancel");
+        await _helpers.InvokeVoidAsync("armCancelCheck");
         var cancelAt = _clock.ElapsedMilliseconds;
         await Speech.CancelAsync();
         var end = await WaitForAsync(false, start.Value.Index + 1, TimeSpan.FromSeconds(5));
         await Task.Delay(500, _lifetime.Token);   // give late chunks from the worker a chance to (wrongly) play
-        var after = await _helpers.InvokeAsync<Playback>("playbackAfterCancel");
+        var after = await _helpers.InvokeAsync<Playback?>("playbackAfterCancel");
         var errors = await ErrorsAsync();
 
         var problems = new List<string>();
         if (end is null)
             problems.Add("still speaking 5 s after CancelAsync");
-        if (playingBefore == 0)
+        if (after is null)
+            problems.Add("CancelAsync did not reach Piper's cancel()");
+        else if (after.LiveBefore == 0)
             problems.Add("no Piper audio was playing 1.5 s after the start, so the stop could not be checked");
-        if (after.Live > 0)
+        if (after is { Live: > 0 })
             problems.Add($"{after.Live} audio buffers still playing after the stop");
-        if (after.StartedAfter > 0)
+        if (after is { StartedAfter: > 0 })
             problems.Add($"{after.StartedAfter} audio buffers started after the stop");
 
         var detail = problems.Count > 0
             ? string.Join("; ", problems)
-            : $"{playingBefore} audio buffers stopped, none started after; total = ms from CancelAsync to the idle event. " +
+            : $"{after!.LiveBefore} audio buffers stopped, none started after; total = ms from CancelAsync to the idle event. " +
               "Listen: the voice should cut off at once";
         Add(step, problems.Count == 0 && errors.Length == 0 ? "ok" : "FAIL", null, end?.At - cancelAt,
             $"{detail}. {errors}".Trim().TrimEnd('.'));

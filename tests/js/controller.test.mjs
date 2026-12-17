@@ -125,9 +125,16 @@ for (const id of ["piper", "br", "hang"])
 A.registerProvider(fakeProvider("eng", [{ name: "DE", lang: "de-DE", voiceUri: "de" }, { name: "EN", lang: "en-US", voiceUri: "en" },
     { name: "CS", lang: "cs-CZ", voiceUri: "cs" }], { logVoice: true }));
 let flakyError = new Error("model 404");
+let flakyDelay = 1;
+let flakyStarts = false;                       // true: part of the text is heard before the error
 const flaky = { id: "flaky", disposed: false, init: async () => {},
     getVoices: () => [{ name: "PTX", lang: "pt-PT", voiceUri: "ptx" }],
-    speak(item, v, h) { log.push(`flaky:${item.text}`); setTimeout(() => h.onerror(flakyError), 1); },
+    speak(item, v, h) {
+        log.push(`flaky:${item.text}`);
+        if (flakyStarts)
+            setTimeout(() => h.onstart(), 1);
+        setTimeout(() => h.onerror(flakyError), flakyDelay);
+    },
     cancel() {}, pause() {}, resume() {}, dispose() {} };
 const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 const setNavigator = value => Object.defineProperty(globalThis, "navigator", { value, configurable: true });
@@ -160,12 +167,30 @@ try {
     await A.speak({ text: "f2", voiceId: "flaky:ptx" });
     await sleep(80);
     assert.deepEqual(log, ["flaky:f2"], "no fallback for a voice asked for by id");
+    // Web Audio blocked until a click: the browser's own voice may still be allowed (Firefox).
     flakyError = "not-allowed";
     log = [];
     await A.speak({ text: "f3", lang: "pt-PT" });
     await sleep(80);
-    assert.deepEqual(log, ["flaky:f3"], "no fallback when audio is blocked");
+    assert.deepEqual(log, ["flaky:f3", "native:f3@PT"], "Piper audio blocked → the browser voice gets a try");
     flakyError = new Error("model 404");
+
+    flakyStarts = true;
+    flakyDelay = 10;
+    log = [];
+    await A.speak({ text: "f4", lang: "pt-PT" });
+    await sleep(80);
+    assert.deepEqual(log, ["flaky:f4"], "no fallback after part of the text was heard: it would be repeated");
+    flakyStarts = false;
+
+    flakyDelay = 30;
+    log = [];
+    await A.speak({ text: "f5", lang: "pt-PT" });
+    A.pause();
+    await sleep(80);
+    assert.deepEqual(log, ["flaky:f5"], "no fallback while paused");
+    assert.equal(A.getSpeaking(), false);
+    flakyDelay = 1;
 
     // 11) no browser voices at all (OBS on Linux): first bundled voice as default, no fallback attempt
     A.dispose();
