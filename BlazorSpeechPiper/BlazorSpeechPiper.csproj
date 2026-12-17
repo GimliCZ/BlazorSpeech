@@ -40,20 +40,22 @@
       changes (needs Node.js 18+ and npm). Manual refresh: `npm ci && npm run vendor`.
       npm runs with ignore-scripts: only files are copied, no package code runs.
     -->
-    <PropertyGroup>
-        <PiperVendorMissing Condition="!Exists('$(MSBuildProjectDirectory)\wwwroot\vendor\versions.json')">true</PiperVendorMissing>
-    </PropertyGroup>
-
     <Target Name="PiperRestoreVendorAssets"
+            Condition="'$(DesignTimeBuild)' != 'true'"
             BeforeTargets="BeforeBuild;ResolveStaticWebAssetsInputs;ResolveProjectStaticWebAssets"
             Inputs="$(MSBuildProjectDirectory)\package-lock.json;$(MSBuildProjectDirectory)\tools\copy-vendor-assets.mjs"
             Outputs="$(MSBuildProjectDirectory)\wwwroot\vendor\versions.json">
         <Message Importance="high" Text="BlazorSpeech.Piper: copying vendor runtime from npm into wwwroot/vendor..." />
         <Exec Command="npm ci --ignore-scripts --no-audit --no-fund" WorkingDirectory="$(MSBuildProjectDirectory)" />
         <Exec Command="node tools/copy-vendor-assets.mjs" WorkingDirectory="$(MSBuildProjectDirectory)" />
-        <!-- Files created during this build were not seen at evaluation; add them so they become static web assets. -->
-        <ItemGroup Condition="'$(PiperVendorMissing)' == 'true'">
-            <Content Include="wwwroot\vendor\**\*" />
+        <!--
+          The copy replaced wwwroot/vendor after evaluation globbed it (or before
+          it existed): drop Content items whose files are gone and add the new
+          files once.
+        -->
+        <ItemGroup>
+            <Content Remove="@(Content)" Condition="!Exists('%(Content.FullPath)')" />
+            <Content Include="wwwroot\vendor\**\*" Exclude="@(Content)" />
         </ItemGroup>
     </Target>
 

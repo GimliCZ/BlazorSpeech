@@ -1,0 +1,35 @@
+<Project>
+    <!--
+      Shared settings for BlazorSpeech.Voice.* packages. Each voice project sets:
+        PiperVoiceKey       Piper voice key, e.g. cs_CZ-jirka-medium
+        Version, Description
+      and commits one JS initializer, wwwroot/<ProjectName>.lib.module.js, that
+      registers the voice when Blazor starts.
+    -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <RootNamespace>BlazorSpeech.Voices</RootNamespace>
+        <LangVersion>14</LangVersion>
+        <Authors>Gimli_CZ</Authors>
+        <Copyright>Copyright (c) Gimli_CZ 2026</Copyright>
+        <PackageProjectUrl>https://github.com/GimliCZ/BlazorSpeech/</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/GimliCZ/BlazorSpeech/</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageTags>tts;speech;piper;offline;blazor;obs</PackageTags>
+        <!--
+          The JS code is GPL-3.0-only; the voice model has its own license. The
+          build writes obj/piper-voice/LICENSE.md = VOICE-LICENSE.md + MODEL_CARD,
+          so the package license shows the model's own terms.
+        -->
+        <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+        <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+        <!-- Revision of rhasspy/piper-voices on Hugging Face to build from (branch, tag or commit). -->
+        <PiperVoicesRevision Condition="'$(PiperVoicesRevision)' == ''">main</PiperVoicesRevision>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="$(MSBuildThisFileDirectory)..\BlazorSpeechPiper\BlazorSpeechPiper.csproj" />
+    </ItemGroup>
+</Project>

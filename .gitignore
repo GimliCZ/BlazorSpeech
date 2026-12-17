@@ -264,3 +264,6 @@ __pycache__/
 # BlazorSpeech.Piper: npm tooling and vendor runtime copied at build time
 BlazorSpeechPiper/node_modules/
 BlazorSpeechPiper/wwwroot/vendor/
+
+# BlazorSpeech.Voice.* packages: voice files downloaded at build time
+voices/*/wwwroot/voice/

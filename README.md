@@ -154,7 +154,10 @@ provider contract is documented at the top of `cleanspeech.js`.
 The optional `BlazorSpeech.Piper` package adds a Piper engine that runs fully
 in the browser (WebAssembly, no network at runtime), for places where the
 browser's own voices are missing or limited, such as an OBS browser source.
-See [BlazorSpeechPiper/README.md](BlazorSpeechPiper/README.md).
+Voices come as separate packages (`BlazorSpeech.Voice.cs_CZ-jirka-medium`,
+`BlazorSpeech.Voice.en_US-ljspeech-medium`, ...) that register themselves.
+See [BlazorSpeechPiper/README.md](BlazorSpeechPiper/README.md) and
+[voices/README.md](voices/README.md).
 
 ### Warning
 For Firefox users its recommended to increase message size of RSignal to 2MB

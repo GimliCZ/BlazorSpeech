@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <PropertyGroup>
+        <PiperVoiceKey>cs_CZ-jirka-medium</PiperVoiceKey>
+        <Version>1.0.0-preview.1</Version>
+        <Title>BlazorSpeech voice: Czech, Jirka (Piper, medium)</Title>
+        <Description>Offline Czech voice Jirka (Piper, medium quality) for BlazorSpeech. Registers itself with the BlazorSpeech.Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: see LICENSE.md, which includes the voice's MODEL_CARD; some Piper voices allow non-commercial use only.</Description>
+    </PropertyGroup>
+
+</Project>

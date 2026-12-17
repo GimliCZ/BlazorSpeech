@@ -9,9 +9,42 @@ browser source.
 
 ## Use
 
-1. Reference the `BlazorSpeech.Piper` package next to `BlazorSpeech`.
-2. Serve a Piper voice (`.onnx` + `.onnx.json`) from your app, for example from `wwwroot/voices/`.
-3. Add the voice once on the page, from JavaScript:
+### With a voice package (recommended)
+
+Reference `BlazorSpeech.Piper` next to `BlazorSpeech`, plus one
+`BlazorSpeech.Voice.*` package per voice, for example
+`BlazorSpeech.Voice.cs_CZ-jirka-medium` and `BlazorSpeech.Voice.en_US-ljspeech-medium`.
+Each voice package carries the model files and registers the voice when Blazor
+starts (a Blazor JS initializer), so no JavaScript is needed in the app.
+
+The voice then appears in `ISpeechSynthesizer.GetVoicesAsync()` with
+`Engine == "piper"` and `Id == "piper:cs_CZ-jirka-medium"`. Speak with it like
+any other voice (`SpeechOptions.VoiceId`), or let `SpeechOptions.Language`
+pick it when the browser has no voice for that language.
+
+A model is loaded on first use (a medium voice is about 60 MB, so the first
+sentence waits for it). To load it in advance:
+
+```cs
+builder.Services.AddBlazorSpeechPiper();   // Program.cs
+```
+```razor
+@inject BlazorSpeech.Piper.IPiperVoices PiperVoices
+
+await PiperVoices.PreloadAsync("piper:cs_CZ-jirka-medium");
+```
+
+Outside Blazor's startup scripts (`blazor.web.js`, `blazor.server.js`,
+`blazor.webassembly.js`), import the package's module and call `register()`:
+`import("/_content/BlazorSpeech.Voice.cs_CZ-jirka-medium/BlazorSpeech.Voice.cs_CZ-jirka-medium.lib.module.js").then(m => m.register())`.
+
+How voice packages are built, and how to add another voice:
+[voices/README.md](../voices/README.md).
+
+### With your own voice files
+
+1. Serve a Piper voice (`.onnx` + `.onnx.json`) from your app, for example from `wwwroot/voices/`.
+2. Add the voice once on the page, from JavaScript:
 
 ```js
 import { addPiperVoice } from "/_content/BlazorSpeech.Piper/piper-provider.js";
@@ -26,16 +59,14 @@ addPiperVoice({
 });
 ```
 
-The voice then appears in `ISpeechSynthesizer.GetVoicesAsync()` with
-`Engine == "piper"` and `Id == "piper:cs_CZ-jirka-medium"`. Speak with it like
-any other voice (`SpeechOptions.VoiceId`), or let `SpeechOptions.Language`
-pick it when the browser has no voice for that language.
+### Common to both
 
 Voice URLs must be on the app's own origin (cross-origin URLs are rejected).
 `configurePiper({ maxLoadedModels })` limits how many models stay in memory
 (default 2; a model takes roughly 20–120 MB). A model is loaded on first use or
-with `preloadPiperVoice(key)`; text is split into sentences, and the first
-sentence plays while the rest is still being synthesized.
+with `preloadPiperVoice(key)` / `IPiperVoices.PreloadAsync`; text is split into
+sentences, and the first sentence plays while the rest is still being
+synthesized.
 
 ### Audio and autoplay
 Audio plays through Web Audio. OBS browser sources may play without user
@@ -61,4 +92,5 @@ manually: `npm ci && npm run vendor`.
 
 The package is GPL-3.0-only. Bundled runtimes and their licenses are listed in
 `THIRD-PARTY-NOTICES.md`. Piper voices have their own licenses (see each
-voice's `MODEL_CARD`); check them before shipping a voice.
+voice's `MODEL_CARD`, which voice packages include in their package license);
+check them before shipping a voice. Some allow non-commercial use only.

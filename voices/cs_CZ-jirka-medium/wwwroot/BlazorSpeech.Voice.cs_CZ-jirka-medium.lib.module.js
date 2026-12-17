@@ -1,0 +1,29 @@
+// Registers the Piper voice "cs_CZ-jirka-medium" with BlazorSpeech when Blazor starts
+// (Blazor JS initializer). Outside Blazor, import this module and call register().
+import { addPiperVoice } from "../BlazorSpeech.Piper/piper-provider.js";
+
+const files = new URL("./voice/", import.meta.url);
+let registered = false;
+
+export function register() {
+    if (registered)
+        return;
+    registered = true;
+    addPiperVoice({
+        key: "cs_CZ-jirka-medium",
+        name: "Jirka (Piper)",
+        lang: "cs-CZ",
+        modelUrl: new URL("cs_CZ-jirka-medium.onnx", files).href,
+        configUrl: new URL("cs_CZ-jirka-medium.onnx.json", files).href
+    });
+}
+
+// Blazor Web App
+export function afterWebStarted() {
+    register();
+}
+
+// Blazor Server / WebAssembly with blazor.server.js / blazor.webassembly.js
+export function afterStarted() {
+    register();
+}
