@@ -14,7 +14,19 @@ public sealed record VoiceInfo
         VoiceUri = dto.VoiceUri;
         IsDefault = dto.IsDefault;
         IsLocalService = dto.IsLocalService;
+        Engine = dto.Engine ?? "native";
+        Id = dto.Id ?? $"{Engine}:{dto.VoiceUri}";
     }
+
+    /// <summary>
+    ///     Unique voice id across all engines ("engine:voiceUri"). Pass it to <c>SpeechOptions.VoiceId</c>.
+    /// </summary>
+    public string Id { get; }
+
+    /// <summary>
+    ///     Engine that provides the voice: "native" (browser/OS) or a bundled engine such as "piper".
+    /// </summary>
+    public string Engine { get; }
 
     public string Name { get; }
     public string LanguageTag { get; }
@@ -24,6 +36,6 @@ public sealed record VoiceInfo
 
     public override string ToString()
     {
-        return $"{Name} [{LanguageTag}]{(IsDefault ? " (default)" : "")}";
+        return $"{Name} [{LanguageTag}] ({Engine}){(IsDefault ? " (default)" : "")}";
     }
 }

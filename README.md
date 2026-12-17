@@ -122,6 +122,21 @@ builder.Services.AddBlazorSpeech();
         Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
     }
 ```
+### Voices and engines
+Voices can come from more than one engine. `VoiceInfo.Engine` says which one
+(`native` = browser/OS voices), and `VoiceInfo.Id` (`engine:voiceUri`) is unique
+across all of them. Prefer `VoiceId` over `VoiceName`, because names can repeat:
+```cs
+var voices = await Speech.GetVoicesAsync();
+var czech = voices.First(v => v.LanguageTag.StartsWith("cs"));
+await Speech.SpeakAsync("Ahoj!", new SpeechOptions { VoiceId = czech.Id });
+```
+If the voice is not found, the library falls back to a voice matching `Language`,
+preferring native voices, then any other engine.
+
+Additional engines plug in from JavaScript through `registerProvider(provider)`
+exported by `cleanspeech.js`. The provider contract is documented at the top of that file.
+
 ### Warning
 For Firefox users its recommended to increase message size of RSignal to 2MB
 

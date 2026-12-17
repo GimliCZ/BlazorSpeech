@@ -5,4 +5,6 @@ public sealed record VoiceDto(
     string Lang,
     string VoiceUri,
     bool IsDefault,
-    bool IsLocalService);
+    bool IsLocalService,
+    string? Id = null,
+    string? Engine = null);

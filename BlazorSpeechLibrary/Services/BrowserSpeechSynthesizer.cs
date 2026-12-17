@@ -78,6 +78,7 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
         {
             text = sanitized,
             voice = options.VoiceName,
+            voiceId = options.VoiceId,
             rate = Math.Clamp(options.Rate, 0.1f, 10.0f),
             pitch = Math.Clamp(options.Pitch, 0.0f, 2.0f),
             volume = Math.Clamp(options.Volume, 0.0f, 1.0f),
@@ -280,10 +281,12 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
 
     private static string SanitizeText(string text)
     {
-        // Remove potential SSML injection attempts
+        // Utterance text is plain text, not markup. Escaping to "&lt;" made some
+        // engines read the entity aloud, so angle brackets are dropped instead
+        // (still prevents SSML injection on engines that interpret markup).
         return text
-            .Replace("<", "&lt;")
-            .Replace(">", "&gt;")
+            .Replace('<', ' ')
+            .Replace('>', ' ')
             .Trim();
     }
 

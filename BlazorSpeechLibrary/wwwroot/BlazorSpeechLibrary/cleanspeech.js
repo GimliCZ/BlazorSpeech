@@ -1,189 +1,96 @@
 // clean-speech.js
 // ES module – loaded via JSImport / dynamic import
+//
+// Architecture
+// ------------
+// SpeechController owns the queue, voice resolution and state notifications.
+// Actual synthesis is delegated to "providers" (engines). Every provider
+// implements the same small contract, so the rest of the library (and the
+// Blazor side) does not care whether a voice comes from the browser/OS or from
+// a bundled engine such as Piper.
+//
+// Provider contract:
+//   id: string                                   – unique engine id, e.g. "native", "piper"
+//   init(): Promise<void>                        – load voice list; must resolve (never hang)
+//   getVoices(): ProviderVoice[]                 – voices currently available
+//   speak(item, voice, handlers): void           – start speaking one item
+//        handlers: { onstart(), onend(), onerror(err) }
+//   cancel(): void                               – stop current item immediately
+//   pause(): void / resume(): void
+//   dispose(): void
+//   onvoiceschanged?: (() => void) | null        – set by controller, provider calls it
+//
+// ProviderVoice: { name, lang, voiceUri, isDefault, isLocalService }
+// The controller adds { id: `${engine}:${voiceUri}`, engine }.
+
+/** How long to wait for a provider to report voices before giving up. */
+const VOICE_INIT_TIMEOUT_MS = 3000;
 
 let controller = null;
 
-/**
- * Internal controller – never exposed directly
- */
-class SpeechController {
+/* ============================
+ * Native provider – window.speechSynthesis
+ * ============================ */
+
+class NativeProvider {
     constructor() {
-        /** @type {SpeechSynthesis} */
-        this.synth = window.speechSynthesis;
-
-        /** @type {SpeechSynthesisVoice[] | null} */
-        this.voices = null;
-
-        /** @type {((ev: Event) => void) | null} */
+        this.id = "native";
+        /** @type {SpeechSynthesis | null} */
+        this.synth = typeof window !== "undefined" ? window.speechSynthesis ?? null : null;
+        /** @type {SpeechSynthesisVoice[]} */
+        this.voices = [];
+        /** @type {SpeechSynthesisUtterance | null} */
+        this._utterance = null;
         this._voicesChangedHandler = null;
-
-        /** @type {Promise<void> | null} */
-        this.voiceReady = null;
-
-        /** @type {((isSpeaking: boolean) => void)[]} - State change callbacks */
-        this._stateChangeCallbacks = [];
-
-        /** @type {SpeechSynthesisUtterance | null} - Current utterance reference */
-        this._currentUtterance = null;
-        
-        /** @type {boolean} */
-        this.disposed = false;
-
-        this._init();
+        this._initPromise = null;
+        /** @type {(() => void) | null} */
+        this.onvoiceschanged = null;
     }
 
-    _init() {
-        // Voices may already be available
-        const existing = this.synth.getVoices();
-        if (existing && existing.length > 0) {
-            this.voices = existing;
-            this.voiceReady = Promise.resolve();
-            return;
+    init() {
+        if (this._initPromise)
+            return this._initPromise;
+
+        if (!this.synth) {
+            this._initPromise = Promise.resolve();
+            return this._initPromise;
         }
 
-        // Otherwise wait exactly once
-        this.voiceReady = new Promise(resolve => {
-            this._voicesChangedHandler = () => {
-                const loaded = this.synth.getVoices();
-                if (loaded && loaded.length > 0) {
-                    this.voices = loaded;
-                    this._removeVoicesChangedListener();
+        // Keep listening for the whole lifetime: some browsers (and OBS/CEF)
+        // report voices late or change them at runtime.
+        this._voicesChangedHandler = () => {
+            const loaded = this.synth.getVoices() ?? [];
+            if (loaded.length > 0) {
+                this.voices = loaded;
+                this.onvoiceschanged?.();
+            }
+        };
+        this.synth.addEventListener("voiceschanged", this._voicesChangedHandler);
+
+        const existing = this.synth.getVoices() ?? [];
+        if (existing.length > 0) {
+            this.voices = existing;
+            this._initPromise = Promise.resolve();
+            return this._initPromise;
+        }
+
+        // Wait for first voices, but never forever – an environment with zero
+        // native voices (common on Linux / OBS) must not block other engines.
+        this._initPromise = new Promise(resolve => {
+            const timer = setTimeout(resolve, VOICE_INIT_TIMEOUT_MS);
+            const once = () => {
+                if ((this.synth?.getVoices() ?? []).length > 0) {
+                    clearTimeout(timer);
+                    this.synth.removeEventListener("voiceschanged", once);
                     resolve();
                 }
             };
-
-            this.synth.addEventListener("voiceschanged", this._voicesChangedHandler);
+            this.synth.addEventListener("voiceschanged", once);
         });
+        return this._initPromise;
     }
 
-    /**
-     * Centralized listener removal
-     * @private
-     */
-    _removeVoicesChangedListener() {
-        if (this._voicesChangedHandler) {
-            this.synth.removeEventListener("voiceschanged", this._voicesChangedHandler);
-            this._voicesChangedHandler = null;
-        }
-    }
-
-    async ensureVoices() {
-        if (this.voices && this.voices.length > 0)
-            return;
-
-        if (this.voiceReady)
-            await this.voiceReady;
-    }
-    /**
-     * Speak text with options
-     * @param {Object} opts - Speech options
-     * @param {string} opts.text - Text to speak
-     * @param {string} [opts.lang] - Language code
-     * @param {number} [opts.rate] - Speech rate (0.1-10)
-     * @param {number} [opts.pitch] - Speech pitch (0-2)
-     * @param {number} [opts.volume] - Speech volume (0-1)
-     * @param {string} [opts.voice] - Voice name
-     * @param {boolean} [opts.queue=false] - If true, add to native queue; if false, cancel previous
-     */
-    speak(opts) {
-        this._throwIfDisposed();
-
-        if (!opts || !opts.text)
-            return;
-
-        // If NOT queuing, cancel previous utterances
-        if (!opts.queue) {
-            this.synth.cancel();
-            this._cleanupCurrentUtterance();
-        }
-
-        const u = new SpeechSynthesisUtterance(opts.text);
-
-        if (opts.lang)
-            u.lang = opts.lang;
-
-        if (typeof opts.rate === "number")
-            u.rate = opts.rate;
-
-        if (typeof opts.pitch === "number")
-            u.pitch = opts.pitch;
-
-        if (typeof opts.volume === "number")
-            u.volume = opts.volume;
-
-        if (opts.voice) {
-            const v = this._findVoice(opts.voice, opts.lang);
-            if (v)
-                u.voice = v;
-        }
-
-        u.onstart = () => this._notifySpeakingState(true);
-        u.onend = () => {
-            this._notifySpeakingState(false);
-            this._cleanupCurrentUtterance();
-        };
-        u.onerror = () => {
-            this._notifySpeakingState(false);
-            this._cleanupCurrentUtterance();
-        };
-
-        this._currentUtterance = u;
-
-        // No events wired – JS owns lifecycle fully
-        this.synth.speak(u);
-    }
-
-    cancel() {
-        this._throwIfDisposed();
-        this.synth.cancel();
-        this._cleanupCurrentUtterance();
-        this._notifySpeakingState(false);
-    }
-
-    pause() {
-        this._throwIfDisposed();
-        this.synth.pause();
-        this._notifySpeakingState(false);
-    }
-
-    resume() {
-        this._throwIfDisposed();
-        this.synth.resume();
-        this._notifySpeakingState(true);
-    }
-
-    getPaused() {
-        if (this.disposed)
-            return false;
-        return this.synth.paused;
-    }
-
-    getPending() {
-        if (this.disposed)
-            return false;
-        return this.synth.pending;
-    }
-
-    getSpeaking() {
-        if (this.disposed)
-            return false;
-        return this.synth.speaking;
-    }
-
-    isSpeaking() {
-        if (this.disposed)
-            return false;
-        return this.synth.speaking || this.synth.pending;
-    }
-
-    async getVoices() {
-        this._throwIfDisposed();
-        await this.ensureVoices();
-
-        if (!this.voices)
-            return [];
-
-        // Return pure DTOs – no browser objects cross boundary
+    getVoices() {
         return this.voices.map(v => ({
             name: v.name,
             lang: v.lang,
@@ -193,50 +100,374 @@ class SpeechController {
         }));
     }
 
+    speak(item, voice, handlers) {
+        if (!this.synth) {
+            handlers.onerror(new Error("speechSynthesis is not available"));
+            return;
+        }
+
+        const u = new SpeechSynthesisUtterance(item.text);
+
+        const lang = item.lang ?? voice?.lang;
+        if (lang)
+            u.lang = lang;
+        if (typeof item.rate === "number")
+            u.rate = item.rate;
+        if (typeof item.pitch === "number")
+            u.pitch = item.pitch;
+        if (typeof item.volume === "number")
+            u.volume = item.volume;
+        if (voice) {
+            const native = this.voices.find(v => v.voiceURI === voice.voiceUri);
+            if (native)
+                u.voice = native;
+        }
+
+        u.onstart = () => handlers.onstart();
+        u.onend = () => {
+            this._release(u);
+            handlers.onend();
+        };
+        u.onerror = ev => {
+            this._release(u);
+            handlers.onerror(ev?.error ?? ev);
+        };
+
+        this._utterance = u;
+        this.synth.speak(u);
+    }
+
+    cancel() {
+        if (this._utterance)
+            this._release(this._utterance);
+        this.synth?.cancel();
+    }
+
+    pause() {
+        this.synth?.pause();
+    }
+
+    resume() {
+        this.synth?.resume();
+    }
+
+    dispose() {
+        this.cancel();
+        if (this.synth && this._voicesChangedHandler)
+            this.synth.removeEventListener("voiceschanged", this._voicesChangedHandler);
+        this._voicesChangedHandler = null;
+        this.onvoiceschanged = null;
+        this.voices = [];
+        this.synth = null;
+    }
+
+    _release(u) {
+        u.onstart = null;
+        u.onend = null;
+        u.onerror = null;
+        if (this._utterance === u)
+            this._utterance = null;
+    }
+}
+
+/* ============================
+ * Controller – queue, voice resolution, state
+ * ============================ */
+
+class SpeechController {
+    constructor() {
+        /** @type {Map<string, any>} */
+        this.providers = new Map();
+
+        /** @type {Array<object>} */
+        this.queue = [];
+
+        /** Currently speaking item: { item, provider } */
+        this._current = null;
+
+        /** Incremented on cancel; stale provider callbacks are ignored. */
+        this._generation = 0;
+
+        this._paused = false;
+        this._speaking = false;
+
+        /** @type {((isSpeaking: boolean) => void)[]} */
+        this._stateChangeCallbacks = [];
+
+        /** @type {Promise<void> | null} */
+        this._voicesPromise = null;
+
+        this.disposed = false;
+
+        this.registerProvider(new NativeProvider());
+    }
+
+    /* ---------- providers ---------- */
+
+    registerProvider(provider) {
+        this._throwIfDisposed();
+
+        if (!provider || typeof provider.id !== "string")
+            throw new Error("Provider must have a string id");
+
+        const previous = this.providers.get(provider.id);
+        if (previous && previous !== provider)
+            previous.dispose?.();
+
+        this.providers.set(provider.id, provider);
+
+        // Re-initialise lazily so the new provider's voices are included.
+        this._voicesPromise = null;
+    }
+
+    ensureVoices() {
+        if (!this._voicesPromise) {
+            const inits = [...this.providers.values()].map(p =>
+                Promise.resolve()
+                    .then(() => p.init())
+                    .catch(err => console.error(`CLEAN SPEECH: provider '${p.id}' failed to init:`, err)));
+            this._voicesPromise = Promise.all(inits).then(() => undefined);
+        }
+        return this._voicesPromise;
+    }
+
+    /** All voices from all providers, tagged with engine and a unique id. */
+    _allVoices() {
+        const result = [];
+        for (const p of this.providers.values()) {
+            let voices = [];
+            try {
+                voices = p.getVoices() ?? [];
+            } catch (err) {
+                console.error(`CLEAN SPEECH: provider '${p.id}' getVoices failed:`, err);
+            }
+            for (const v of voices)
+                result.push({ ...v, engine: p.id, id: `${p.id}:${v.voiceUri}` });
+        }
+        return result;
+    }
+
+    async getVoices() {
+        this._throwIfDisposed();
+        await this.ensureVoices();
+        return this._allVoices().map(v => ({
+            id: v.id,
+            engine: v.engine,
+            name: v.name,
+            lang: v.lang,
+            voiceUri: v.voiceUri,
+            isDefault: !!v.isDefault,
+            isLocalService: !!v.isLocalService
+        }));
+    }
+
+    /**
+     * Resolve which voice (and thus which provider) speaks an item.
+     * Order: exact id → exact name → language match (native preferred,
+     * then any engine) → null (native default voice).
+     */
+    _resolveVoice(item) {
+        const voices = this._allVoices();
+
+        if (item.voiceId) {
+            const v = voices.find(x => x.id === item.voiceId);
+            if (v)
+                return v;
+        }
+
+        if (item.voice) {
+            const v = voices.find(x => x.name === item.voice);
+            if (v)
+                return v;
+        }
+
+        if (item.voiceId || item.voice)
+            console.warn(`CLEAN SPEECH: voice '${item.voiceId ?? item.voice}' not found, falling back by language.`);
+
+        if (item.lang)
+            return pickByLang(voices.filter(v => v.engine === "native"), item.lang)
+                ?? pickByLang(voices, item.lang);
+
+        return null;
+    }
+
+    /* ---------- speech ---------- */
+
+    /**
+     * @param {Object} opts
+     * @param {string} opts.text
+     * @param {string} [opts.lang]
+     * @param {number} [opts.rate]
+     * @param {number} [opts.pitch]
+     * @param {number} [opts.volume]
+     * @param {string} [opts.voice]   - voice name (legacy)
+     * @param {string} [opts.voiceId] - voice id from getVoices() (preferred)
+     * @param {boolean} [opts.queue=false]
+     */
+    async speak(opts) {
+        this._throwIfDisposed();
+
+        if (!opts || !opts.text)
+            return;
+
+        if (!opts.queue)
+            this._stopAll(false);
+
+        const generation = this._generation;
+
+        // Voices must be known before we can route to the right engine.
+        await this.ensureVoices();
+        if (this.disposed || generation !== this._generation)
+            return; // cancelled while waiting
+
+        this.queue.push({
+            text: opts.text,
+            lang: opts.lang || undefined,
+            rate: opts.rate,
+            pitch: opts.pitch,
+            volume: opts.volume,
+            voice: opts.voice || undefined,
+            voiceId: opts.voiceId || undefined
+        });
+
+        if (!this._current)
+            this._next();
+    }
+
+    _next() {
+        if (this.disposed)
+            return;
+
+        const item = this.queue.shift();
+        if (!item) {
+            this._current = null;
+            this._setSpeaking(false);
+            return;
+        }
+
+        const voice = this._resolveVoice(item);
+        const provider = this.providers.get(voice?.engine ?? "native");
+        const generation = this._generation;
+        const stale = () => this.disposed || generation !== this._generation || this._current?.item !== item;
+
+        this._current = { item, provider };
+
+        const handlers = {
+            onstart: () => {
+                if (!stale())
+                    this._setSpeaking(true);
+            },
+            onend: () => {
+                if (stale())
+                    return;
+                this._current = null;
+                this._next();
+            },
+            onerror: err => {
+                if (stale())
+                    return;
+                if (err !== "interrupted" && err !== "canceled")
+                    console.error(`CLEAN SPEECH: '${provider.id}' failed to speak:`, err);
+                this._current = null;
+                this._next();
+            }
+        };
+
+        try {
+            provider.speak(item, voice, handlers);
+        } catch (err) {
+            handlers.onerror(err);
+        }
+    }
+
+    _stopAll(notify) {
+        this._generation++;
+        this.queue = [];
+        const current = this._current;
+        this._current = null;
+        this._paused = false;
+        current?.provider?.cancel();
+        // Native engine keeps its own queue – make sure it is empty too.
+        if (current?.provider?.id !== "native")
+            this.providers.get("native")?.cancel();
+        if (notify)
+            this._setSpeaking(false);
+    }
+
+    cancel() {
+        this._throwIfDisposed();
+        this._stopAll(false);
+        // Always emit, consumers rely on a final "false" after cancel.
+        this._speaking = false;
+        this._notifySpeakingState(false);
+    }
+
+    pause() {
+        this._throwIfDisposed();
+        if (!this._current)
+            return;
+        this._paused = true;
+        this._current.provider.pause();
+        this._notifySpeakingState(false);
+    }
+
+    resume() {
+        this._throwIfDisposed();
+        if (!this._current || !this._paused)
+            return;
+        this._paused = false;
+        this._current.provider.resume();
+        this._notifySpeakingState(true);
+    }
+
+    getPaused() {
+        return !this.disposed && this._paused;
+    }
+
+    getPending() {
+        return !this.disposed && this.queue.length > 0;
+    }
+
+    getSpeaking() {
+        return !this.disposed && this._current !== null;
+    }
+
+    isSpeaking() {
+        return this.getSpeaking() || this.getPending();
+    }
+
     dispose() {
         if (this.disposed)
             return;
 
+        this._stopAll(false);
         this.disposed = true;
-        
-        // Clean up current utterance
-        this._cleanupCurrentUtterance();
-        
-        // Critical: Remove event listener before clearing state
-        this._removeVoicesChangedListener();
 
-        // Cancel any ongoing speech
-        this.synth.cancel();
-
-        // Clear all references to prevent memory leaks
-        this.voices = null;
-        this.voiceReady = null;
-        this.synth = null;
-    }
-
-    /**
-     * Clean up current utterance event handlers
-     * @private
-     */
-    _cleanupCurrentUtterance() {
-        if (this._currentUtterance) {
-            this._currentUtterance.onstart = null;
-            this._currentUtterance.onend = null;
-            this._currentUtterance.onerror = null;
-            this._currentUtterance = null;
+        for (const p of this.providers.values()) {
+            try {
+                p.dispose?.();
+            } catch (err) {
+                console.error(`CLEAN SPEECH: provider '${p.id}' dispose failed:`, err);
+            }
         }
+        this.providers.clear();
+        this._stateChangeCallbacks = [];
+        this._voicesPromise = null;
     }
 
-    /**
-     * Notify all callbacks of speaking state change
-     * @param {boolean} isSpeaking
-     * @private
-     */
+    /* ---------- state notifications ---------- */
+
+    _setSpeaking(value) {
+        if (this._speaking === value)
+            return;
+        this._speaking = value;
+        this._notifySpeakingState(value);
+    }
+
     _notifySpeakingState(isSpeaking) {
         if (this.disposed)
             return;
 
-        // Notify all registered callbacks
         for (const callback of this._stateChangeCallbacks) {
             try {
                 callback(isSpeaking);
@@ -246,11 +477,6 @@ class SpeechController {
         }
     }
 
-    /**
-     * Register callback for speaking state changes
-     * @param {(isSpeaking: boolean) => void} callback
-     * @returns {() => void} Unsubscribe function
-     */
     onSpeakingStateChanged(callback) {
         this._throwIfDisposed();
 
@@ -259,35 +485,35 @@ class SpeechController {
 
         this._stateChangeCallbacks.push(callback);
 
-        // Return unsubscribe function
         return () => {
             const index = this._stateChangeCallbacks.indexOf(callback);
-            if (index !== -1) {
+            if (index !== -1)
                 this._stateChangeCallbacks.splice(index, 1);
-            }
         };
-    }
-
-    _findVoice(name, lang) {
-        if (!this.voices)
-            return null;
-
-        // Exact match first
-        let v = this.voices.find(x => x.name === name);
-        if (v)
-            return v;
-
-        // Fallback: name + language
-        if (lang)
-            return this.voices.find(x => x.lang === lang) ?? null;
-
-        return null;
     }
 
     _throwIfDisposed() {
         if (this.disposed)
             throw new Error("SpeechController disposed");
     }
+}
+
+/**
+ * Best voice for a BCP-47 tag: exact tag, then same primary language.
+ * Default voices win ties.
+ */
+function pickByLang(voices, lang) {
+    const norm = s => (s ?? "").replace("_", "-").toLowerCase();
+    const want = norm(lang);
+    const primary = want.split("-")[0];
+    const byDefault = (a, b) => Number(!!b.isDefault) - Number(!!a.isDefault);
+
+    const exact = voices.filter(v => norm(v.lang) === want).sort(byDefault);
+    if (exact.length)
+        return exact[0];
+
+    const partial = voices.filter(v => norm(v.lang).split("-")[0] === primary).sort(byDefault);
+    return partial[0] ?? null;
 }
 
 /**
@@ -302,87 +528,69 @@ function getController() {
 
 /* ============================
  * Public module API (Blazor)
- * Complete SpeechSynthesis interface exposure
  * ============================ */
 
 /**
  * Speak text with options
- * @param {Object} options - Speech options
- * @param {string} options.text - Text to speak
- * @param {string} [options.lang] - Language code
- * @param {number} [options.rate] - Speech rate (0.1-10)
- * @param {number} [options.pitch] - Speech pitch (0-2)
- * @param {number} [options.volume] - Speech volume (0-1)
- * @param {string} [options.voice] - Voice name
+ * @param {Object} options - see SpeechController.speak
  */
-export function speak(options) {
-    getController().speak(options);
+export async function speak(options) {
+    await getController().speak(options);
 }
 
-/**
- * Cancel all queued and current speech
- */
+/** Cancel all queued and current speech */
 export function cancel() {
     getController().cancel();
 }
 
-/**
- * Pause speech synthesis
- */
+/** Pause speech synthesis */
 export function pause() {
     getController().pause();
 }
 
-/**
- * Resume paused speech synthesis
- */
+/** Resume paused speech synthesis */
 export function resume() {
     getController().resume();
 }
 
-/**
- * Check if speech is currently being spoken or pending
- * @returns {boolean}
- */
+/** @returns {boolean} speaking or pending */
 export function isSpeaking() {
     return getController().isSpeaking();
 }
 
-/**
- * Get paused state
- * @returns {boolean} - True if speech is paused
- */
+/** @returns {boolean} */
 export function getPaused() {
     return getController().getPaused();
 }
 
-/**
- * Get pending state
- * @returns {boolean} - True if utterances are in queue
- */
+/** @returns {boolean} */
 export function getPending() {
     return getController().getPending();
 }
 
-/**
- * Get speaking state
- * @returns {boolean} - True if currently speaking
- */
+/** @returns {boolean} */
 export function getSpeaking() {
     return getController().getSpeaking();
 }
 
 /**
- * Get available voices
- * @returns {Promise<Array<{name: string, lang: string, voiceUri: string, isDefault: boolean, isLocalService: boolean}>>}
+ * Get available voices from all registered engines
+ * @returns {Promise<Array<{id: string, engine: string, name: string, lang: string, voiceUri: string, isDefault: boolean, isLocalService: boolean}>>}
  */
 export async function getVoices() {
     return await getController().getVoices();
 }
 
 /**
- * Dispose controller and clean up resources
+ * Register an additional speech engine (see provider contract at the top).
+ * Registering a provider with an existing id replaces it.
+ * @param {object} provider
  */
+export function registerProvider(provider) {
+    getController().registerProvider(provider);
+}
+
+/** Dispose controller and clean up resources */
 export function dispose() {
     if (controller) {
         controller.dispose();
@@ -394,19 +602,8 @@ export function dispose() {
  * Subscribe to speaking state changes
  * @param {DotNetObjectReference} dotNetHelper - .NET object reference
  * @param {string} methodName - Method name to invoke on state change
- * @returns {Promise<{callback: Function}>} Object containing the callback for unsubscribe
- *
- * @example
- * // From C#:
- * var handle = await module.InvokeAsync<IJSObjectReference>(
- *     "onSpeakingStateChanged",
- *     DotNetObjectReference.Create(this),
- *     nameof(OnSpeakingStateChanged));
  */
 export async function onSpeakingStateChanged(dotNetHelper, methodName) {
-    const controller = getController();
-
-    // Create callback that invokes the C# method
     const callback = async (isSpeaking) => {
         try {
             await dotNetHelper.invokeMethodAsync(methodName, isSpeaking);
@@ -415,20 +612,15 @@ export async function onSpeakingStateChanged(dotNetHelper, methodName) {
         }
     };
 
-    // Subscribe and get unsubscribe function
-    const unsubscribe = controller.onSpeakingStateChanged(callback);
-
-    // Return object with callback reference for cleanup
-    // C# can store this and call unsubscribeFromSpeakingState(callback) later
+    const unsubscribe = getController().onSpeakingStateChanged(callback);
     return { callback, unsubscribe };
 }
 
 /**
  * Unsubscribe from speaking state changes
- * @param {{callback: Function}} handle - Handle returned from onSpeakingStateChanged
+ * @param {{unsubscribe: Function}} handle - Handle returned from onSpeakingStateChanged
  */
 export function unsubscribeFromSpeakingState(handle) {
-    if (handle && typeof handle.unsubscribe === "function") {
+    if (handle && typeof handle.unsubscribe === "function")
         handle.unsubscribe();
-    }
 }

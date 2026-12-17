@@ -13,6 +13,12 @@ public sealed record SpeechOptions
     public string? VoiceName { get; init; }
 
     /// <summary>
+    ///     Unique voice id from <c>VoiceInfo.Id</c>. Takes precedence over <see cref="VoiceName" />;
+    ///     names are not unique once more engines are registered.
+    /// </summary>
+    public string? VoiceId { get; init; }
+
+    /// <summary>
     ///     Speech rate: 0.1 to 10.0 (default: 1.0)
     /// </summary>
     public float Rate { get; init; } = 1.0f;
