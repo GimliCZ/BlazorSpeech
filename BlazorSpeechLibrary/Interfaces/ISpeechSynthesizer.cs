@@ -19,7 +19,8 @@ public interface ISpeechSynthesizer : IAsyncDisposable
     ValueTask<bool> IsSpeakingOrPendingSpeechAsync(CancellationToken ct = default);
 
     /// <summary>
-    ///     Get available voices (cached after first call)
+    ///     Get available voices from all engines. Not cached: engines can register
+    ///     or finish loading voices later, so call again to refresh.
     /// </summary>
     ValueTask<IReadOnlyList<VoiceInfo>> GetVoicesAsync(CancellationToken ct = default);
     

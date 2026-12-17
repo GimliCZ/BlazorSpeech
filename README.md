@@ -24,7 +24,8 @@ provides simple JavaScript interop for working with browser `SpeechSynthesis` AP
 ## Features
 
 - Automatic detection of available speech voices
-- One-time initialization with `voiceReady` promise
+- Voice loading that never hangs, even where the browser has no voices (OBS, Linux)
+- Pluggable engines: browser/OS voices plus your own (e.g. bundled offline voices)
 - Simple integration with Blazor projects
 - Includes `cleanspeech.js` for easy JS interop
 
@@ -55,7 +56,8 @@ builder.Services.AddBlazorSpeech();
         {
             var options = new SpeechOptions
             {
-                VoiceName = string.IsNullOrWhiteSpace(selectedVoice) ? null : selectedVoice,
+                // selectedVoice holds VoiceInfo.Id from GetVoicesAsync()
+                VoiceId = string.IsNullOrWhiteSpace(selectedVoice) ? null : selectedVoice,
                 Rate = rate,
                 Pitch = pitch,
                 Volume = volume,
@@ -131,11 +133,22 @@ var voices = await Speech.GetVoicesAsync();
 var czech = voices.First(v => v.LanguageTag.StartsWith("cs"));
 await Speech.SpeakAsync("Ahoj!", new SpeechOptions { VoiceId = czech.Id });
 ```
-If the voice is not found, the library falls back to a voice matching `Language`,
-preferring native voices, then any other engine.
+If the voice is not found, the library falls back to a voice matching `Language`
+(exact tag before language only, native voices before other engines). Without a
+match it uses the browser's default voice, or another engine's default voice when
+the browser has none (typical for OBS on Linux).
 
-Additional engines plug in from JavaScript through `registerProvider(provider)`
-exported by `cleanspeech.js`. The provider contract is documented at the top of that file.
+`GetVoicesAsync` is not cached, so call it again to see engines that finished
+loading later.
+
+Additional engines plug in from JavaScript through `registerProvider(provider)`:
+```js
+import { registerProvider } from "./_content/BlazorSpeech/BlazorSpeechLibrary/cleanspeech.min.js";
+registerProvider(myEngine);
+```
+`cleanspeech.js` and `cleanspeech.min.js` share one state, so either works, and
+providers can be registered before or after the library is first used. The
+provider contract is documented at the top of `cleanspeech.js`.
 
 ### Warning
 For Firefox users its recommended to increase message size of RSignal to 2MB

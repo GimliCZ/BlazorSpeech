@@ -16,11 +16,11 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
         typeof(BrowserSpeechSynthesizer).Assembly.GetName().Name ?? "BlazorSpeechLibrary";
 
     private readonly Lazy<Task<IJSObjectReference>> _moduleTask;
-    private IReadOnlyList<VoiceInfo>? _cachedVoices;
     private bool _disposed;
     private DotNetObjectReference<BrowserSpeechSynthesizer>? _objectReference;
     private Func<bool, Task>? _speakingStateChangedHandler;
     private IJSObjectReference? _subscriptionHandle;
+    private Task? _subscribeTask;
 
     public BrowserSpeechSynthesizer(IJSRuntime jsRuntime, IOptions<BlazorSpeechOptions>? options = null)
     {
@@ -45,7 +45,7 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
 
             // Subscribe to JS events when first handler is added
             if (!hadHandlers && _speakingStateChangedHandler != null)
-                _ = SubscribeToSpeakingStateAsync();
+                _subscribeTask = SubscribeToSpeakingStateAsync();
         }
         remove
         {
@@ -148,36 +148,31 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
     {
         ThrowIfDisposed();
 
-        // Return cached voices if available
-        if (_cachedVoices is not null && _cachedVoices.Count > 0) return _cachedVoices;
-
         try
         {
             var module = await _moduleTask.Value;
 
-            // The JS getVoices() now properly waits for voices to load
+            // Not cached: engines can register or finish loading their voices
+            // at any time, so every call reads the live list from JS.
+            // JS waits (bounded) for engines to report their voices first.
             var voices = await module.InvokeAsync<VoiceDto[]?>("getVoices", ct);
 
-            if (voices != null && voices.Length > 0)
-                _cachedVoices = voices?
-                    .Select(dto => new VoiceInfo(dto))
-                    .OrderByDescending(v => v.IsDefault)
-                    .ThenByDescending(v => v.IsLocalService)
-                    .ThenBy(v => v.LanguageTag)
-                    .ToList()
-                    .AsReadOnly();
-            else
-                // Return empty list if no voices available
-                _cachedVoices = Array.Empty<VoiceInfo>();
+            if (voices is null || voices.Length == 0)
+                return Array.Empty<VoiceInfo>();
 
-            return _cachedVoices!;
+            return voices
+                .Select(dto => new VoiceInfo(dto))
+                .OrderByDescending(v => v.IsDefault)
+                .ThenByDescending(v => v.IsLocalService)
+                .ThenBy(v => v.LanguageTag)
+                .ToList()
+                .AsReadOnly();
         }
         catch (Exception ex)
         {
             // Log error but don't throw - return empty list
             Console.WriteLine($"CLEAN SPEECH LIBRARY: Error loading voices: {ex.Message}");
-            _cachedVoices = Array.Empty<VoiceInfo>();
-            return _cachedVoices;
+            return Array.Empty<VoiceInfo>();
         }
     }
     
@@ -197,23 +192,33 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
 
     private async Task SubscribeToSpeakingStateAsync()
     {
-        if (_disposed || !_moduleTask.IsValueCreated)
-            return;
-
-        // Already subscribed
-        if (_subscriptionHandle != null)
+        if (_disposed || _subscriptionHandle != null)
             return;
 
         try
         {
             _objectReference ??= DotNetObjectReference.Create(this);
+
+            // Loads the module if nothing else has yet, so subscribing before
+            // any other call on the synthesizer still works.
             var module = await _moduleTask.Value;
+            if (_disposed || _speakingStateChangedHandler == null || _subscriptionHandle != null)
+                return;
 
             // Register callback with JS and store the handle for cleanup
-            _subscriptionHandle = await module.InvokeAsync<IJSObjectReference>(
-                "onSpeakingStateChanged", 
-                _objectReference, 
+            var handle = await module.InvokeAsync<IJSObjectReference>(
+                "onSpeakingStateChanged",
+                _objectReference,
                 nameof(OnSpeakingStateChanged));
+
+            if (_disposed || _speakingStateChangedHandler == null || _subscriptionHandle != null)
+            {
+                // Last handler was removed (or we were disposed) while subscribing.
+                await ReleaseSubscriptionAsync(module, handle);
+                return;
+            }
+
+            _subscriptionHandle = handle;
         }
         catch (Exception ex)
         {
@@ -223,29 +228,42 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
 
     private async Task UnsubscribeFromSpeakingStateAsync()
     {
+        // Let a subscription that is still being created finish first,
+        // otherwise its handle would leak.
+        var pending = _subscribeTask;
+        if (pending != null)
+            await pending;
+
         if (_disposed || !_moduleTask.IsValueCreated || _subscriptionHandle == null)
+            return;
+
+        // A handler was added again while we were waiting.
+        if (_speakingStateChangedHandler != null)
             return;
 
         try
         {
             var module = await _moduleTask.Value;
-            
-            // Unsubscribe using the stored handle
-            try
-            {
-                await module.InvokeVoidAsync("unsubscribeFromSpeakingState", _subscriptionHandle);
-                await _subscriptionHandle.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-                // Circuit disconnected – NOOP
-            }
-
+            var handle = _subscriptionHandle;
             _subscriptionHandle = null;
+            await ReleaseSubscriptionAsync(module, handle);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"CLEAN SPEECH LIBRARY: Error unsubscribing from speaking state: {ex.Message}");
+        }
+    }
+
+    private static async Task ReleaseSubscriptionAsync(IJSObjectReference module, IJSObjectReference handle)
+    {
+        try
+        {
+            await module.InvokeVoidAsync("unsubscribeFromSpeakingState", handle);
+            await handle.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // Circuit disconnected – NOOP
         }
     }
     

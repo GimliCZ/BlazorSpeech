@@ -5,6 +5,15 @@ public sealed record VoiceDto(
     string Lang,
     string VoiceUri,
     bool IsDefault,
-    bool IsLocalService,
-    string? Id = null,
-    string? Engine = null);
+    bool IsLocalService)
+{
+    /// <summary>
+    ///     Unique voice id across engines ("engine:voiceUri"). Null from older script versions.
+    /// </summary>
+    public string? Id { get; init; }
+
+    /// <summary>
+    ///     Engine that provides the voice ("native", "piper", ...). Null from older script versions.
+    /// </summary>
+    public string? Engine { get; init; }
+}

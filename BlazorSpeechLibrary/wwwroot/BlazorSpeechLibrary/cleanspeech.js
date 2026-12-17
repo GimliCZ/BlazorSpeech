@@ -9,24 +9,48 @@
 // Blazor side) does not care whether a voice comes from the browser/OS or from
 // a bundled engine such as Piper.
 //
+// The controller and the provider registry live on globalThis, so
+// cleanspeech.js and cleanspeech.min.js (two separate ES module instances)
+// share one state. A provider registered through either file is visible to the
+// library, and registered providers survive dispose() of the controller.
+//
 // Provider contract:
-//   id: string                                   – unique engine id, e.g. "native", "piper"
-//   init(): Promise<void>                        – load voice list; must resolve (never hang)
-//   getVoices(): ProviderVoice[]                 – voices currently available
+//   id: string                                   – unique engine id, e.g. "piper" ("native" is reserved)
+//   init(): Promise<void>                        – load voice list; called once per controller.
+//                                                  Slow inits do not block speech: the controller
+//                                                  waits at most VOICE_INIT_TIMEOUT_MS.
+//   getVoices(): ProviderVoice[]                 – voices currently available (synchronous)
 //   speak(item, voice, handlers): void           – start speaking one item
-//        handlers: { onstart(), onend(), onerror(err) }
-//   cancel(): void                               – stop current item immediately
+//        item:     { text, lang?, rate?, pitch?, volume? }
+//        voice:    resolved voice object or null (engine default)
+//        handlers: { onstart(), onend(), onerror(err) } – exactly one of onend/onerror must follow
+//   cancel(): void                               – stop current item immediately (no handler calls needed)
 //   pause(): void / resume(): void
-//   dispose(): void
-//   onvoiceschanged?: (() => void) | null        – set by controller, provider calls it
+//   dispose(): void                              – called when the provider is replaced or unregistered
+//   onvoiceschanged: (() => void) | null         – assigned by the controller; call it when the voice list changes
 //
 // ProviderVoice: { name, lang, voiceUri, isDefault, isLocalService }
 // The controller adds { id: `${engine}:${voiceUri}`, engine }.
 
-/** How long to wait for a provider to report voices before giving up. */
+/** How long speak()/getVoices() wait for a provider to report voices. */
 const VOICE_INIT_TIMEOUT_MS = 3000;
 
-let controller = null;
+const NATIVE_ID = "native";
+const CONTROLLER_KEY = Symbol.for("BlazorSpeech.controller");
+const REGISTRY_KEY = Symbol.for("BlazorSpeech.providers");
+
+/** App-registered providers (id → provider). Survives controller re-creation. */
+const registry = globalThis[REGISTRY_KEY] ??= new Map();
+
+/** Run a provider call; log and swallow anything it throws. */
+function safe(provider, method, fn, fallback = undefined) {
+    try {
+        return fn();
+    } catch (err) {
+        console.error(`CLEAN SPEECH: provider '${provider?.id}' ${method} failed:`, err);
+        return fallback;
+    }
+}
 
 /* ============================
  * Native provider – window.speechSynthesis
@@ -34,7 +58,7 @@ let controller = null;
 
 class NativeProvider {
     constructor() {
-        this.id = "native";
+        this.id = NATIVE_ID;
         /** @type {SpeechSynthesis | null} */
         this.synth = typeof window !== "undefined" ? window.speechSynthesis ?? null : null;
         /** @type {SpeechSynthesisVoice[]} */
@@ -58,34 +82,24 @@ class NativeProvider {
 
         // Keep listening for the whole lifetime: some browsers (and OBS/CEF)
         // report voices late or change them at runtime.
-        this._voicesChangedHandler = () => {
-            const loaded = this.synth.getVoices() ?? [];
-            if (loaded.length > 0) {
-                this.voices = loaded;
-                this.onvoiceschanged?.();
-            }
-        };
-        this.synth.addEventListener("voiceschanged", this._voicesChangedHandler);
-
-        const existing = this.synth.getVoices() ?? [];
-        if (existing.length > 0) {
-            this.voices = existing;
-            this._initPromise = Promise.resolve();
-            return this._initPromise;
-        }
-
-        // Wait for first voices, but never forever – an environment with zero
-        // native voices (common on Linux / OBS) must not block other engines.
         this._initPromise = new Promise(resolve => {
-            const timer = setTimeout(resolve, VOICE_INIT_TIMEOUT_MS);
-            const once = () => {
-                if ((this.synth?.getVoices() ?? []).length > 0) {
-                    clearTimeout(timer);
-                    this.synth.removeEventListener("voiceschanged", once);
+            this._voicesChangedHandler = () => {
+                const loaded = this.synth?.getVoices() ?? [];
+                if (loaded.length > 0) {
+                    this.voices = loaded;
                     resolve();
+                    this.onvoiceschanged?.();
                 }
             };
-            this.synth.addEventListener("voiceschanged", once);
+            this.synth.addEventListener("voiceschanged", this._voicesChangedHandler);
+
+            const existing = this.synth.getVoices() ?? [];
+            if (existing.length > 0) {
+                this.voices = existing;
+                resolve();
+            }
+            // Otherwise the controller's init timeout keeps a zero-voice
+            // environment (common on Linux / OBS) from blocking other engines.
         });
         return this._initPromise;
     }
@@ -176,8 +190,14 @@ class NativeProvider {
 
 class SpeechController {
     constructor() {
-        /** @type {Map<string, any>} */
+        /** @type {Map<string, any>} id → provider */
         this.providers = new Map();
+
+        /** Providers created (and therefore disposed) by the controller itself. */
+        this._owned = new Set();
+
+        /** @type {Map<any, Promise<void>>} provider → init promise (one init per provider) */
+        this._inits = new Map();
 
         /** @type {Array<object>} */
         this.queue = [];
@@ -185,7 +205,7 @@ class SpeechController {
         /** Currently speaking item: { item, provider } */
         this._current = null;
 
-        /** Incremented on cancel; stale provider callbacks are ignored. */
+        /** Incremented by cancel/stop; speak() calls still waiting for voices are dropped. */
         this._generation = 0;
 
         this._paused = false;
@@ -194,55 +214,109 @@ class SpeechController {
         /** @type {((isSpeaking: boolean) => void)[]} */
         this._stateChangeCallbacks = [];
 
-        /** @type {Promise<void> | null} */
-        this._voicesPromise = null;
+        /** @type {(() => void)[]} */
+        this._voicesChangedCallbacks = [];
 
         this.disposed = false;
 
-        this.registerProvider(new NativeProvider());
+        const native = new NativeProvider();
+        this._owned.add(native);
+        this.attachProvider(native);
+
+        for (const provider of registry.values())
+            this.attachProvider(provider);
     }
 
     /* ---------- providers ---------- */
 
-    registerProvider(provider) {
+    /** Add or replace a provider in this controller. */
+    attachProvider(provider) {
         this._throwIfDisposed();
 
-        if (!provider || typeof provider.id !== "string")
-            throw new Error("Provider must have a string id");
-
         const previous = this.providers.get(provider.id);
-        if (previous && previous !== provider)
-            previous.dispose?.();
+        if (previous === provider)
+            return;
 
+        // Stop the replaced engine without advancing yet: the queue must
+        // continue only once the new engine is in place.
+        const wasCurrent = previous ? this.detachProvider(previous.id, false) : false;
+
+        provider.onvoiceschanged = () => this._notifyVoicesChanged();
         this.providers.set(provider.id, provider);
+        this._notifyVoicesChanged();
 
-        // Re-initialise lazily so the new provider's voices are included.
-        this._voicesPromise = null;
+        if (wasCurrent)
+            this._next();
     }
 
-    ensureVoices() {
-        if (!this._voicesPromise) {
-            const inits = [...this.providers.values()].map(p =>
-                Promise.resolve()
-                    .then(() => p.init())
-                    .catch(err => console.error(`CLEAN SPEECH: provider '${p.id}' failed to init:`, err)));
-            this._voicesPromise = Promise.all(inits).then(() => undefined);
+    /**
+     * Remove a provider. An item it is speaking is stopped; with advance=true
+     * the queue then moves on to the next item.
+     * @returns {boolean} true if the provider was speaking the current item
+     */
+    detachProvider(id, advance = true) {
+        const provider = this.providers.get(id);
+        if (!provider)
+            return false;
+
+        const wasCurrent = this._current?.provider === provider;
+        if (wasCurrent) {
+            // Clearing _current makes the provider's pending callbacks stale.
+            this._current = null;
+            this._paused = false;
+            safe(provider, "cancel", () => provider.cancel());
         }
-        return this._voicesPromise;
+
+        this.providers.delete(id);
+        this._inits.delete(provider);
+        provider.onvoiceschanged = null;
+
+        if (this._owned.has(provider)) {
+            this._owned.delete(provider);
+            safe(provider, "dispose", () => provider.dispose?.());
+        }
+
+        if (wasCurrent && advance)
+            this._next();
+
+        this._notifyVoicesChanged();
+        return wasCurrent;
+    }
+
+    /** Start init of every provider once; wait for each at most VOICE_INIT_TIMEOUT_MS. */
+    ensureVoices() {
+        const waits = [];
+        for (const provider of this.providers.values()) {
+            let init = this._inits.get(provider);
+            if (!init) {
+                init = Promise.resolve()
+                    .then(() => provider.init())
+                    .then(() => {
+                        // Slow engines may finish after the timeout below.
+                        if (this.providers.get(provider.id) === provider)
+                            this._notifyVoicesChanged();
+                    })
+                    .catch(err => console.error(`CLEAN SPEECH: provider '${provider.id}' failed to init:`, err));
+                this._inits.set(provider, init);
+            }
+            waits.push(Promise.race([init, delay(VOICE_INIT_TIMEOUT_MS)]));
+        }
+        return Promise.all(waits).then(() => undefined);
     }
 
     /** All voices from all providers, tagged with engine and a unique id. */
     _allVoices() {
         const result = [];
-        for (const p of this.providers.values()) {
-            let voices = [];
-            try {
-                voices = p.getVoices() ?? [];
-            } catch (err) {
-                console.error(`CLEAN SPEECH: provider '${p.id}' getVoices failed:`, err);
+        for (const provider of this.providers.values()) {
+            const voices = safe(provider, "getVoices", () => provider.getVoices(), []);
+            if (!Array.isArray(voices)) {
+                console.error(`CLEAN SPEECH: provider '${provider.id}' getVoices must return an array synchronously.`);
+                continue;
             }
-            for (const v of voices)
-                result.push({ ...v, engine: p.id, id: `${p.id}:${v.voiceUri}` });
+            for (const v of voices) {
+                if (v && typeof v.voiceUri === "string")
+                    result.push({ ...v, engine: provider.id, id: `${provider.id}:${v.voiceUri}` });
+            }
         }
         return result;
     }
@@ -250,6 +324,8 @@ class SpeechController {
     async getVoices() {
         this._throwIfDisposed();
         await this.ensureVoices();
+        if (this.disposed)
+            return [];
         return this._allVoices().map(v => ({
             id: v.id,
             engine: v.engine,
@@ -263,8 +339,9 @@ class SpeechController {
 
     /**
      * Resolve which voice (and thus which provider) speaks an item.
-     * Order: exact id → exact name → language match (native preferred,
-     * then any engine) → null (native default voice).
+     * Order: exact id → exact name → language (exact tag before primary
+     * subtag, native before other engines) → engine default.
+     * null means "native engine, its default voice".
      */
     _resolveVoice(item) {
         const voices = this._allVoices();
@@ -282,13 +359,26 @@ class SpeechController {
         }
 
         if (item.voiceId || item.voice)
-            console.warn(`CLEAN SPEECH: voice '${item.voiceId ?? item.voice}' not found, falling back by language.`);
+            console.warn(`CLEAN SPEECH: voice '${item.voiceId ?? item.voice}' not found, falling back to language/default.`);
 
-        if (item.lang)
-            return pickByLang(voices.filter(v => v.engine === "native"), item.lang)
-                ?? pickByLang(voices, item.lang);
+        if (item.lang) {
+            const native = voices.filter(v => v.engine === NATIVE_ID);
+            const v = pickByLang(native, item.lang, true)
+                ?? pickByLang(voices, item.lang, true)
+                ?? pickByLang(native, item.lang, false)
+                ?? pickByLang(voices, item.lang, false);
+            if (v)
+                return v;
+        }
 
-        return null;
+        return this._defaultVoice(voices);
+    }
+
+    /** Native default when the browser has voices, otherwise another engine's default. */
+    _defaultVoice(voices) {
+        if (voices.some(v => v.engine === NATIVE_ID))
+            return null;
+        return voices.find(v => v.isDefault) ?? voices[0] ?? null;
     }
 
     /* ---------- speech ---------- */
@@ -311,7 +401,7 @@ class SpeechController {
             return;
 
         if (!opts.queue)
-            this._stopAll(false);
+            this._stopAll();
 
         const generation = this._generation;
 
@@ -338,6 +428,8 @@ class SpeechController {
         if (this.disposed)
             return;
 
+        this._paused = false;
+
         const item = this.queue.shift();
         if (!item) {
             this._current = null;
@@ -346,15 +438,21 @@ class SpeechController {
         }
 
         const voice = this._resolveVoice(item);
-        const provider = this.providers.get(voice?.engine ?? "native");
-        const generation = this._generation;
-        const stale = () => this.disposed || generation !== this._generation || this._current?.item !== item;
+        const provider = this.providers.get(voice?.engine ?? NATIVE_ID);
+        if (!provider) {
+            console.error("CLEAN SPEECH: no engine available for", item);
+            this._next();
+            return;
+        }
 
-        this._current = { item, provider };
+        const current = { item, provider };
+        const stale = () => this.disposed || this._current !== current;
+
+        this._current = current;
 
         const handlers = {
             onstart: () => {
-                if (!stale())
+                if (!stale() && !this._paused)
                     this._setSpeaking(true);
             },
             onend: () => {
@@ -380,44 +478,47 @@ class SpeechController {
         }
     }
 
-    _stopAll(notify) {
+    /** Drop the queue and stop the current item. Does not emit state changes. */
+    _stopAll() {
         this._generation++;
         this.queue = [];
         const current = this._current;
         this._current = null;
         this._paused = false;
-        current?.provider?.cancel();
+        if (current)
+            safe(current.provider, "cancel", () => current.provider.cancel());
         // Native engine keeps its own queue – make sure it is empty too.
-        if (current?.provider?.id !== "native")
-            this.providers.get("native")?.cancel();
-        if (notify)
-            this._setSpeaking(false);
+        const native = this.providers.get(NATIVE_ID);
+        if (native && native !== current?.provider)
+            safe(native, "cancel", () => native.cancel());
     }
 
     cancel() {
         this._throwIfDisposed();
-        this._stopAll(false);
-        // Always emit, consumers rely on a final "false" after cancel.
+        this._stopAll();
         this._speaking = false;
+        // Always emit, consumers rely on a final "false" after cancel.
         this._notifySpeakingState(false);
     }
 
     pause() {
         this._throwIfDisposed();
-        if (!this._current)
+        const current = this._current;
+        if (!current || this._paused)
             return;
         this._paused = true;
-        this._current.provider.pause();
-        this._notifySpeakingState(false);
+        safe(current.provider, "pause", () => current.provider.pause());
+        this._setSpeaking(false);
     }
 
     resume() {
         this._throwIfDisposed();
-        if (!this._current || !this._paused)
+        const current = this._current;
+        if (!current || !this._paused)
             return;
         this._paused = false;
-        this._current.provider.resume();
-        this._notifySpeakingState(true);
+        safe(current.provider, "resume", () => current.provider.resume());
+        this._setSpeaking(true);
     }
 
     getPaused() {
@@ -440,22 +541,23 @@ class SpeechController {
         if (this.disposed)
             return;
 
-        this._stopAll(false);
+        this._stopAll();
         this.disposed = true;
 
-        for (const p of this.providers.values()) {
-            try {
-                p.dispose?.();
-            } catch (err) {
-                console.error(`CLEAN SPEECH: provider '${p.id}' dispose failed:`, err);
-            }
+        for (const provider of this.providers.values()) {
+            provider.onvoiceschanged = null;
+            // App-registered providers stay in the registry for the next controller.
+            if (this._owned.has(provider))
+                safe(provider, "dispose", () => provider.dispose?.());
         }
         this.providers.clear();
+        this._owned.clear();
+        this._inits.clear();
         this._stateChangeCallbacks = [];
-        this._voicesPromise = null;
+        this._voicesChangedCallbacks = [];
     }
 
-    /* ---------- state notifications ---------- */
+    /* ---------- notifications ---------- */
 
     _setSpeaking(value) {
         if (this._speaking === value)
@@ -468,7 +570,7 @@ class SpeechController {
         if (this.disposed)
             return;
 
-        for (const callback of this._stateChangeCallbacks) {
+        for (const callback of [...this._stateChangeCallbacks]) {
             try {
                 callback(isSpeaking);
             } catch (err) {
@@ -477,18 +579,39 @@ class SpeechController {
         }
     }
 
+    _notifyVoicesChanged() {
+        if (this.disposed)
+            return;
+
+        for (const callback of [...this._voicesChangedCallbacks]) {
+            try {
+                callback();
+            } catch (err) {
+                console.error("Error in voices changed callback:", err);
+            }
+        }
+    }
+
     onSpeakingStateChanged(callback) {
+        return this._subscribe(this._stateChangeCallbacks, callback);
+    }
+
+    onVoicesChanged(callback) {
+        return this._subscribe(this._voicesChangedCallbacks, callback);
+    }
+
+    _subscribe(list, callback) {
         this._throwIfDisposed();
 
         if (typeof callback !== "function")
             throw new Error("Callback must be a function");
 
-        this._stateChangeCallbacks.push(callback);
+        list.push(callback);
 
         return () => {
-            const index = this._stateChangeCallbacks.indexOf(callback);
+            const index = list.indexOf(callback);
             if (index !== -1)
-                this._stateChangeCallbacks.splice(index, 1);
+                list.splice(index, 1);
         };
     }
 
@@ -498,32 +621,33 @@ class SpeechController {
     }
 }
 
-/**
- * Best voice for a BCP-47 tag: exact tag, then same primary language.
- * Default voices win ties.
- */
-function pickByLang(voices, lang) {
-    const norm = s => (s ?? "").replace("_", "-").toLowerCase();
-    const want = norm(lang);
-    const primary = want.split("-")[0];
-    const byDefault = (a, b) => Number(!!b.isDefault) - Number(!!a.isDefault);
-
-    const exact = voices.filter(v => norm(v.lang) === want).sort(byDefault);
-    if (exact.length)
-        return exact[0];
-
-    const partial = voices.filter(v => norm(v.lang).split("-")[0] === primary).sort(byDefault);
-    return partial[0] ?? null;
+function delay(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 /**
- * Lazy singleton initializer
+ * Best voice for a BCP-47 tag. exact=true matches the full tag only,
+ * exact=false matches the primary language subtag. Default voices win ties.
  */
-function getController() {
-    if (!controller)
-        controller = new SpeechController();
+function pickByLang(voices, lang, exact) {
+    const norm = s => (s ?? "").replaceAll("_", "-").toLowerCase();
+    const want = norm(lang);
+    const primary = want.split("-")[0];
+    const matches = exact
+        ? voices.filter(v => norm(v.lang) === want)
+        : voices.filter(v => norm(v.lang).split("-")[0] === primary);
+    matches.sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault));
+    return matches[0] ?? null;
+}
 
-    return controller;
+/** Shared controller (one per page, also across .js/.min.js module instances). */
+function getController() {
+    let c = globalThis[CONTROLLER_KEY];
+    if (!c || c.disposed) {
+        c = new SpeechController();
+        globalThis[CONTROLLER_KEY] = c;
+    }
+    return c;
 }
 
 /* ============================
@@ -583,18 +707,48 @@ export async function getVoices() {
 
 /**
  * Register an additional speech engine (see provider contract at the top).
- * Registering a provider with an existing id replaces it.
+ * Registering a different provider with an existing id replaces and disposes
+ * the old one. Works before or after the library is first used, from either
+ * cleanspeech.js or cleanspeech.min.js.
  * @param {object} provider
  */
 export function registerProvider(provider) {
-    getController().registerProvider(provider);
+    if (!provider || typeof provider.id !== "string" || !provider.id)
+        throw new Error("Provider must have a non-empty string id");
+    if (provider.id === NATIVE_ID)
+        throw new Error(`Provider id '${NATIVE_ID}' is reserved`);
+    for (const method of ["init", "getVoices", "speak", "cancel", "pause", "resume"]) {
+        if (typeof provider[method] !== "function")
+            throw new Error(`Provider '${provider.id}' is missing ${method}()`);
+    }
+
+    const previous = registry.get(provider.id);
+    registry.set(provider.id, provider);
+    getController().attachProvider(provider);
+
+    if (previous && previous !== provider)
+        safe(previous, "dispose", () => previous.dispose?.());
 }
 
-/** Dispose controller and clean up resources */
+/**
+ * Remove and dispose a registered engine.
+ * @param {string} id
+ */
+export function unregisterProvider(id) {
+    const provider = registry.get(id);
+    if (!provider)
+        return;
+    registry.delete(id);
+    globalThis[CONTROLLER_KEY]?.detachProvider(id);
+    safe(provider, "dispose", () => provider.dispose?.());
+}
+
+/** Dispose controller and clean up resources. Registered engines are kept. */
 export function dispose() {
-    if (controller) {
-        controller.dispose();
-        controller = null;
+    const c = globalThis[CONTROLLER_KEY];
+    if (c) {
+        c.dispose();
+        globalThis[CONTROLLER_KEY] = null;
     }
 }
 
@@ -623,4 +777,13 @@ export async function onSpeakingStateChanged(dotNetHelper, methodName) {
 export function unsubscribeFromSpeakingState(handle) {
     if (handle && typeof handle.unsubscribe === "function")
         handle.unsubscribe();
+}
+
+/**
+ * Subscribe to voice list changes (an engine finished loading, OS voices changed, ...)
+ * @param {() => void} callback
+ * @returns {() => void} unsubscribe
+ */
+export function onVoicesChanged(callback) {
+    return getController().onVoicesChanged(callback);
 }
