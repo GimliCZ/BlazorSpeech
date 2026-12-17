@@ -59,3 +59,9 @@ library does not download about 120 MB of voices.
 
 The JS initializer must be named exactly `<PackageId>.lib.module.js`, otherwise
 Blazor does not run it.
+
+## Tests
+
+`node tests/js/fetch-voice.test.mjs` runs the fetch script against a local fake
+of the piper-voices repository (no network): download, offline reuse,
+re-download of a deleted or modified file, MD5 mismatch, bad arguments.
