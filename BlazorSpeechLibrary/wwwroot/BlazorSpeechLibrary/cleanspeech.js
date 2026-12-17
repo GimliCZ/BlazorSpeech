@@ -196,7 +196,11 @@ class SpeechController {
         /** Providers created (and therefore disposed) by the controller itself. */
         this._owned = new Set();
 
-        /** @type {Map<any, Promise<void>>} provider → init promise (one init per provider) */
+        /**
+         * provider → promise that settles when its init finished or timed out.
+         * Created once per provider, so the timeout is paid at most once.
+         * @type {Map<any, Promise<void>>}
+         */
         this._inits = new Map();
 
         /** @type {Array<object>} */
@@ -283,13 +287,18 @@ class SpeechController {
         return wasCurrent;
     }
 
-    /** Start init of every provider once; wait for each at most VOICE_INIT_TIMEOUT_MS. */
+    /**
+     * Start init of every provider once and wait for each at most
+     * VOICE_INIT_TIMEOUT_MS, once. Later calls return immediately for
+     * providers that already finished or timed out (e.g. a browser with no
+     * voices at all, which would otherwise delay every speak()).
+     */
     ensureVoices() {
         const waits = [];
         for (const provider of this.providers.values()) {
-            let init = this._inits.get(provider);
-            if (!init) {
-                init = Promise.resolve()
+            let wait = this._inits.get(provider);
+            if (!wait) {
+                const init = Promise.resolve()
                     .then(() => provider.init())
                     .then(() => {
                         // Slow engines may finish after the timeout below.
@@ -297,9 +306,10 @@ class SpeechController {
                             this._notifyVoicesChanged();
                     })
                     .catch(err => console.error(`CLEAN SPEECH: provider '${provider.id}' failed to init:`, err));
-                this._inits.set(provider, init);
+                wait = Promise.race([init, delay(VOICE_INIT_TIMEOUT_MS)]);
+                this._inits.set(provider, wait);
             }
-            waits.push(Promise.race([init, delay(VOICE_INIT_TIMEOUT_MS)]));
+            waits.push(wait);
         }
         return Promise.all(waits).then(() => undefined);
     }

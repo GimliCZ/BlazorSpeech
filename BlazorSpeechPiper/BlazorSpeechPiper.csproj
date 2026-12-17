@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <RootNamespace>BlazorSpeech.Piper</RootNamespace>
+        <AssemblyName>BlazorSpeech.Piper</AssemblyName>
+        <PackageId>BlazorSpeech.Piper</PackageId>
+        <Version>1.0.0-preview.1</Version>
+        <Title>Blazor Speech – Piper engine</Title>
+        <Authors>Gimli_CZ</Authors>
+        <Copyright>Copyright (c) Gimli_CZ 2026</Copyright>
+        <Description>Offline Piper (VITS) speech engine for BlazorSpeech. Runs entirely in the browser (espeak-ng and ONNX Runtime Web compiled to WASM) and loads everything from the app's own origin, with no network access at runtime.</Description>
+        <PackageProjectUrl>https://github.com/GimliCZ/BlazorSpeech/</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/GimliCZ/BlazorSpeech/</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+        <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <LangVersion>14</LangVersion>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\BlazorSpeechLibrary\BlazorSpeechLibrary.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- npm tooling only; not web content -->
+        <Content Remove="package.json;package-lock.json" />
+        <None Remove="node_modules\**" />
+        <Content Remove="node_modules\**" />
+        <None Include="README.md;THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
+
+    <!--
+      wwwroot/vendor (ONNX Runtime Web + piper_phonemize/espeak-ng, ~33 MB) is not
+      committed. It is copied from the npm packages pinned in package.json the
+      first time the project builds (needs Node.js 18+). Run `npm ci && npm run vendor`
+      to refresh it manually.
+    -->
+    <PropertyGroup>
+        <PiperVendorDir>$(MSBuildProjectDirectory)\wwwroot\vendor</PiperVendorDir>
+        <PiperVendorMissing Condition="!Exists('$(PiperVendorDir)\versions.json')">true</PiperVendorMissing>
+    </PropertyGroup>
+
+    <Target Name="PiperRestoreVendorAssets"
+            BeforeTargets="BeforeBuild;ResolveStaticWebAssetsInputs;ResolveProjectStaticWebAssets"
+            Condition="'$(PiperVendorMissing)' == 'true'">
+        <Message Importance="high" Text="BlazorSpeech.Piper: restoring vendor runtime from npm (first build only)..." />
+        <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(MSBuildProjectDirectory)" />
+        <Exec Command="node tools/copy-vendor-assets.mjs" WorkingDirectory="$(MSBuildProjectDirectory)" />
+        <!-- The files did not exist when the project was evaluated; add them now so they become static web assets. -->
+        <ItemGroup>
+            <Content Include="wwwroot\vendor\**\*" />
+        </ItemGroup>
+        <PropertyGroup>
+            <PiperVendorMissing>false</PiperVendorMissing>
+        </PropertyGroup>
+    </Target>
+
+</Project>

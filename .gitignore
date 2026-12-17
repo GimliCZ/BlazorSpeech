@@ -260,3 +260,7 @@ paket-files/
 # Python Tools for Visual Studio (PTVS)
 __pycache__/
 *.pyc
+
+# BlazorSpeech.Piper: npm tooling and vendor runtime copied at build time
+BlazorSpeechPiper/node_modules/
+BlazorSpeechPiper/wwwroot/vendor/

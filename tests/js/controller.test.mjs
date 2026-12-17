@@ -41,6 +41,10 @@ let t = Date.now();
 const voices = await B.getVoices();          // read via .min.js – shared state
 assert.ok(Date.now() - t < 4500, "getVoices blocked too long");
 assert.deepEqual(voices.map(v => v.id), ["piper:cs_CZ-jirka", "piper:en_US-amy"]);
+// the init timeout is paid once, not on every call
+t = Date.now();
+await B.getVoices();
+assert.ok(Date.now() - t < 200, "second getVoices waited for the init timeout again");
 
 // 2) default voice with no native voices → other engine's default
 log = [];

@@ -150,6 +150,12 @@ registerProvider(myEngine);
 providers can be registered before or after the library is first used. The
 provider contract is documented at the top of `cleanspeech.js`.
 
+### Offline voices (Piper)
+The optional `BlazorSpeech.Piper` package adds a Piper engine that runs fully
+in the browser (WebAssembly, no network at runtime), for places where the
+browser's own voices are missing or limited, such as an OBS browser source.
+See [BlazorSpeechPiper/README.md](BlazorSpeechPiper/README.md).
+
 ### Warning
 For Firefox users its recommended to increase message size of RSignal to 2MB
 
