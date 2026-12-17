@@ -133,10 +133,13 @@ var voices = await Speech.GetVoicesAsync();
 var czech = voices.First(v => v.LanguageTag.StartsWith("cs"));
 await Speech.SpeakAsync("Ahoj!", new SpeechOptions { VoiceId = czech.Id });
 ```
-If the voice is not found, the library falls back to a voice matching `Language`
-(exact tag before language only, native voices before other engines). Without a
-match it uses the browser's default voice, or another engine's default voice when
-the browser has none (typical for OBS on Linux).
+Bundled engines such as Piper come first, so the same voice speaks on every OS
+and browser, and the browser's own voices are the fallback. `GetVoicesAsync`
+lists bundled voices first. If the voice is not found, the library picks a voice
+matching `Language`: a bundled voice (exact tag before language only), else one
+of the browser's. Without `Language` it uses a bundled voice: the one marked as
+default, else one matching the browser's language, else the first. The
+browser's own default voice is used only when no bundled engine has voices.
 
 `GetVoicesAsync` is not cached, so call it again to see engines that finished
 loading later.
@@ -157,7 +160,8 @@ browser's own voices are missing or limited, such as an OBS browser source.
 Voices come as separate packages (`BlazorSpeech.Voice.cs_CZ-jirka-medium`,
 `BlazorSpeech.Voice.en_US-ljspeech-medium`, ...) that register themselves.
 See [BlazorSpeechPiper/README.md](BlazorSpeechPiper/README.md) and
-[voices/README.md](voices/README.md).
+[voices/README.md](voices/README.md). To try it in OBS or a browser, run the
+test app in [tests/ObsTest](tests/ObsTest/README.md).
 
 ### Warning
 For Firefox users its recommended to increase message size of RSignal to 2MB

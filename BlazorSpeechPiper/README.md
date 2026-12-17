@@ -20,7 +20,8 @@ starts (a Blazor JS initializer), so no JavaScript is needed in the app.
 The voice then appears in `ISpeechSynthesizer.GetVoicesAsync()` with
 `Engine == "piper"` and `Id == "piper:cs_CZ-jirka-medium"`. Speak with it like
 any other voice (`SpeechOptions.VoiceId`), or let `SpeechOptions.Language`
-pick it when the browser has no voice for that language.
+pick it: Piper voices win over the browser's own voices for their language, so
+the voice is the same on every OS and in OBS.
 
 A model is loaded on first use (a medium voice is about 60 MB, so the first
 sentence waits for it). To load it in advance:

@@ -267,3 +267,6 @@ BlazorSpeechPiper/wwwroot/vendor/
 
 # BlazorSpeech.Voice.* packages: voice files downloaded at build time
 voices/*/wwwroot/voice/
+
+# OBS test app: result files from local runs
+tests/ObsTest/obs-test-results/

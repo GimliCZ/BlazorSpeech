@@ -1,0 +1,13 @@
+/* Solid background: an OBS browser source is transparent by default. */
+html, body { margin: 0; background: #14161a; color: #e8e8e8; font: 18px/1.4 system-ui, sans-serif; }
+main { padding: 16px 24px; }
+h1 { font-size: 26px; margin: 0 0 8px; }
+.status { font-size: 20px; margin: 8px 0 12px; }
+button { font: inherit; padding: 6px 14px; margin: 0 8px 8px 0; cursor: pointer; }
+table { border-collapse: collapse; width: 100%; }
+td, th { border-bottom: 1px solid #333; padding: 4px 8px; text-align: left; vertical-align: top; }
+.ok { color: #7bd88f; }
+.fail { color: #ff6b6b; }
+.skip { color: #aaa; }
+.small { font-size: 14px; color: #aaa; }
+textarea, select { font: inherit; width: 100%; box-sizing: border-box; margin-bottom: 8px; background: #1f2228; color: inherit; border: 1px solid #444; }

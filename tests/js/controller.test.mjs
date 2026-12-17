@@ -22,7 +22,7 @@ function fakeProvider(id, voices, opts = {}) {
   return { id, disposed: false,
     init: opts.init ?? (async () => {}),
     getVoices: () => voices,
-    speak(item, v, h) { log.push(`${id}:${item.text}`); const me = {}; cur = me; setTimeout(() => { if (cur !== me) return; h.onstart(); setTimeout(() => { if (cur === me) { cur = null; h.onend(); } }, opts.dur ?? 20); }, 1); },
+    speak(item, v, h) { log.push(`${id}:${item.text}` + (opts.logVoice && v ? "@" + v.voiceUri : "")); const me = {}; cur = me; setTimeout(() => { if (cur !== me) return; h.onstart(); setTimeout(() => { if (cur === me) { cur = null; h.onend(); } }, opts.dur ?? 20); }, 1); },
     cancel() { if (opts.throwCancel) throw new Error("boom"); cur = null; },
     pause() {}, resume() {}, dispose() { this.disposed = true; } };
 }
@@ -52,7 +52,7 @@ await B.speak({ text: "hello" });
 await sleep(60);
 assert.deepEqual(log, ["piper:hello"], "default should route to piper");
 
-// 3) language fallback: exact across engines before primary subtag; underscores normalized
+// 3) language fallback: bundled engines before native (exact, then primary subtag); underscores normalized
 nativeVoices = [{ name: "PT", lang: "pt-PT", voiceURI: "pt", default: true, localService: true }];
 listeners.voiceschanged.forEach(f => f());
 A.registerProvider(fakeProvider("br", [{ name: "BR", lang: "pt_BR", voiceUri: "pt-br", isDefault: false, isLocalService: true }]));
@@ -61,13 +61,22 @@ await B.speak({ text: "oi", lang: "pt-BR" });
 await sleep(60);
 assert.deepEqual(log, ["br:oi"]);
 log = [];
-await B.speak({ text: "ola", lang: "pt-AO" });   // no exact → native primary match
+await B.speak({ text: "ola", lang: "pt-AO" });   // no exact anywhere → bundled primary match beats native
 await sleep(60);
-assert.deepEqual(log, ["native:ola@PT"]);
+assert.deepEqual(log, ["br:ola"]);
 log = [];
-await B.speak({ text: "x" });                    // native has voices → native default
+await B.speak({ text: "hola", lang: "pt-PT" });  // bundled has only pt-BR (primary) → still bundled
 await sleep(60);
-assert.deepEqual(log, ["native:x"]);
+assert.deepEqual(log, ["br:hola"]);
+log = [];
+await B.speak({ text: "x" });                    // no language → bundled default (marked isDefault)
+await sleep(60);
+assert.deepEqual(log, ["piper:x"]);
+log = [];
+await B.speak({ text: "y", lang: "pt-PT", voiceId: "native:pt" });  // explicit native voice still works
+await sleep(60);
+assert.deepEqual(log, ["native:y@PT"]);
+assert.deepEqual((await B.getVoices()).map(v => v.engine), ["piper", "piper", "br", "native"], "bundled voices listed first");
 
 // 4) pause then speak(queue=false) must emit true again
 states.length = 0;
@@ -109,5 +118,37 @@ assert.equal((await A.getVoices()).length > 0, true);
 A.unregisterProvider("bad");
 assert.ok(!(await A.getVoices()).some(v => v.engine === "bad"));
 assert.throws(() => A.registerProvider({ id: "native" }));
+
+// 9) default without a marked voice: browser languages pick the bundled voice, else the first one
+for (const id of ["piper", "br", "hang"])
+    A.unregisterProvider(id);
+A.registerProvider(fakeProvider("eng", [{ name: "DE", lang: "de-DE", voiceUri: "de" }, { name: "CS", lang: "cs-CZ", voiceUri: "cs" }],
+    { logVoice: true }));
+const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+const setNavigator = value => Object.defineProperty(globalThis, "navigator", { value, configurable: true });
+try {
+    setNavigator({ language: "cs", languages: ["cs", "en-US"] });
+    log = [];
+    await A.speak({ text: "d1" });
+    await sleep(60);
+    assert.deepEqual(log, ["eng:d1@cs"], "browser language cs picks the Czech bundled voice");
+
+    setNavigator({ language: "fr-FR", languages: ["fr-FR"] });
+    log = [];
+    await A.speak({ text: "d2" });
+    await sleep(60);
+    assert.deepEqual(log, ["eng:d2@de"], "no language match → first bundled voice");
+
+    setNavigator({ language: "cs-CZ" });   // no languages list
+    log = [];
+    await A.speak({ text: "d3", lang: "de-AT" });
+    await sleep(60);
+    assert.deepEqual(log, ["eng:d3@de"], "explicit language beats the browser language");
+} finally {
+    if (realNavigator)
+        Object.defineProperty(globalThis, "navigator", realNavigator);
+    else
+        delete globalThis.navigator;
+}
 console.log("ALL OK");
 process.exit(0);

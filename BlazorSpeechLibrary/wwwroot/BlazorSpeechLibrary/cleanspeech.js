@@ -315,9 +315,12 @@ class SpeechController {
     }
 
     /** All voices from all providers, tagged with engine and a unique id. */
+    /** Voices of bundled engines (e.g. Piper) first, then the browser's own. */
     _allVoices() {
         const result = [];
-        for (const provider of this.providers.values()) {
+        const providers = [...this.providers.values()];
+        const ordered = [...providers.filter(p => p.id !== NATIVE_ID), ...providers.filter(p => p.id === NATIVE_ID)];
+        for (const provider of ordered) {
             const voices = safe(provider, "getVoices", () => provider.getVoices(), []);
             if (!Array.isArray(voices)) {
                 console.error(`CLEAN SPEECH: provider '${provider.id}' getVoices must return an array synchronously.`);
@@ -349,8 +352,11 @@ class SpeechController {
 
     /**
      * Resolve which voice (and thus which provider) speaks an item.
-     * Order: exact id → exact name → language (exact tag before primary
-     * subtag, native before other engines) → engine default.
+     * Order: exact id → exact name → language → default voice.
+     * Bundled engines (e.g. Piper) win over the browser's own voices, so the
+     * same voice speaks on every OS and browser; the browser's voices are the
+     * fallback. Language: bundled exact tag, bundled primary subtag, then
+     * native exact, native primary.
      * null means "native engine, its default voice".
      */
     _resolveVoice(item) {
@@ -372,11 +378,12 @@ class SpeechController {
             console.warn(`CLEAN SPEECH: voice '${item.voiceId ?? item.voice}' not found, falling back to language/default.`);
 
         if (item.lang) {
+            const bundled = voices.filter(v => v.engine !== NATIVE_ID);
             const native = voices.filter(v => v.engine === NATIVE_ID);
-            const v = pickByLang(native, item.lang, true)
-                ?? pickByLang(voices, item.lang, true)
-                ?? pickByLang(native, item.lang, false)
-                ?? pickByLang(voices, item.lang, false);
+            const v = pickByLang(bundled, item.lang, true)
+                ?? pickByLang(bundled, item.lang, false)
+                ?? pickByLang(native, item.lang, true)
+                ?? pickByLang(native, item.lang, false);
             if (v)
                 return v;
         }
@@ -384,11 +391,28 @@ class SpeechController {
         return this._defaultVoice(voices);
     }
 
-    /** Native default when the browser has voices, otherwise another engine's default. */
+    /**
+     * A bundled engine's voice when there is one: the one marked default, else
+     * one matching the browser's languages, else the first. The browser's own
+     * default voice only when no bundled engine has voices.
+     */
     _defaultVoice(voices) {
-        if (voices.some(v => v.engine === NATIVE_ID))
+        const bundled = voices.filter(v => v.engine !== NATIVE_ID);
+        if (bundled.length === 0)
             return null;
-        return voices.find(v => v.isDefault) ?? voices[0] ?? null;
+        const marked = bundled.find(v => v.isDefault);
+        if (marked)
+            return marked;
+        const nav = globalThis.navigator;
+        const languages = nav?.languages?.length ? [...nav.languages] : [nav?.language].filter(Boolean);
+        for (const exact of [true, false]) {
+            for (const lang of languages) {
+                const v = pickByLang(bundled, lang, exact);
+                if (v)
+                    return v;
+            }
+        }
+        return bundled[0];
     }
 
     /* ---------- speech ---------- */

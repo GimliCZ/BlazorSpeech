@@ -1,0 +1,391 @@
+@page "/obs"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using System.Text.Json
+@inject ISpeechSynthesizer Speech
+@inject IPiperVoices Piper
+@inject IJSRuntime JS
+@inject ILogger<Obs> Log
+@inject IWebHostEnvironment HostEnvironment
+@inject NavigationManager Navigation
+
+<PageTitle>BlazorSpeech OBS test</PageTitle>
+
+<main>
+    <h1>BlazorSpeech – OBS / browser test</h1>
+    <div class="status" id="status">@_status</div>
+    @if (!_running)
+    {
+        <button id="start" @onclick="RunAsync">@(_results.Count == 0 ? "Start test" : "Run again")</button>
+        <a class="small" href="/">manual player</a>
+    }
+    <table id="results">
+        <tr><th>Step</th><th>Result</th><th>Start ms</th><th>Total ms</th><th>Detail</th></tr>
+        @foreach (var row in _results)
+        {
+            <tr>
+                <td>@row.Step</td>
+                <td class="@row.Css">@row.Result</td>
+                <td>@row.StartMs</td>
+                <td>@row.TotalMs</td>
+                <td class="small">@row.Detail</td>
+            </tr>
+        }
+    </table>
+    @if (_savedTo is not null)
+    {
+        <p class="small" id="saved">Saved to @_savedTo</p>
+    }
+</main>
+
+@code {
+    private const string PiperCzech = "piper:cs_CZ-jirka-medium";
+    private const string PiperEnglish = "piper:en_US-ljspeech-medium";
+
+    private const string LongCzech =
+        "Tohle je delší text, na kterém je vidět, jak rychle začne mluvit první věta. " +
+        "Piper rozdělí text na věty a první z nich přehraje hned, zatímco další se teprve počítají. " +
+        "Všechno běží v prohlížeči, takže OBS nepotřebuje žádné připojení k internetu. " +
+        "Čísla jako 17. 12. 2026 nebo 5,50 Kč by se měla přečíst přirozeně. " +
+        "Pokud mezi větami slyšíte dlouhé pauzy, napište nám prosím, jak dlouhé byly. " +
+        "A tohle je poslední věta testu.";
+
+    private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan EndTimeout = TimeSpan.FromSeconds(120);
+
+    private readonly List<Row> _results = [];
+    private readonly List<(bool Speaking, long At)> _transitions = [];
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private TaskCompletionSource? _changed;
+
+    private IJSObjectReference? _helpers;
+    private EnvironmentInfo? _environment;
+    private List<VoiceInfo> _voices = [];
+    private bool _subscribed;
+    private bool _running;
+    private string _status = "Loading…";
+    private string? _savedTo;
+
+    private sealed record Row(string Step, string Result, long? StartMs, long? TotalMs, string Detail)
+    {
+        public string Css => Result.StartsWith("ok") ? "ok" : Result.StartsWith("skip") ? "skip" : "fail";
+    }
+
+    private sealed record EnvironmentInfo(
+        string? ObsPluginVersion,
+        string UserAgent,
+        string Language,
+        bool CrossOriginIsolated,
+        bool HasSpeechSynthesis,
+        string Url);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        _helpers = await JS.InvokeAsync<IJSObjectReference>("import", "./obs-test.js");
+        await _helpers.InvokeVoidAsync("installErrorCapture");
+        await _helpers.InvokeVoidAsync("installSpeechSpy");
+        _environment = await _helpers.InvokeAsync<EnvironmentInfo>("environment");
+
+        // OBS browser sources may play audio without a click; browsers need one.
+        var autorun = _environment.ObsPluginVersion is not null ||
+                      Navigation.Uri.Contains("autorun=1", StringComparison.Ordinal);
+        if (autorun)
+        {
+            await RunAsync();
+        }
+        else
+        {
+            _status = "Click \"Start test\" (browsers only play audio after a click).";
+            StateHasChanged();
+        }
+    }
+
+    private async Task RunAsync()
+    {
+        if (_running || _helpers is null || _environment is null)
+            return;
+        _running = true;
+        _results.Clear();
+        _savedTo = null;
+        var startedAt = DateTimeOffset.Now;
+
+        try
+        {
+            await _helpers.InvokeAsync<string[]>("takeErrors");
+            await _helpers.InvokeAsync<string[]>("takeSpoken");
+            Add("Environment", "ok", null, null,
+                (_environment.ObsPluginVersion is { } obs ? $"OBS browser plugin {obs}; " : "") + _environment.UserAgent);
+
+            await LoadVoicesAsync();
+            var native = _voices.Where(v => v.Engine == "native").ToList();
+
+            foreach (var id in new[] { PiperCzech, PiperEnglish })
+                await PreloadAsync(id);
+
+            await SpeakAsync("Piper Czech", "Dobrý den. Tohle je offline český hlas Jirka. Běží celý v prohlížeči, bez internetu.",
+                new SpeechOptions { VoiceId = PiperCzech }, expect: "piper: Jirka (Piper)");
+            await SpeakAsync("Piper English", "Hello! This is the offline English voice. It runs entirely in the browser.",
+                new SpeechOptions { VoiceId = PiperEnglish }, expect: "piper: LJSpeech (Piper)");
+
+            var nativeEnglish = native.FirstOrDefault(v => v.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase));
+            if (nativeEnglish is null)
+                Add("Native English", "skip", null, null, "no native English voice");
+            else
+                await SpeakAsync("Native English", "Hello from the browser's own English voice.",
+                    new SpeechOptions { VoiceId = nativeEnglish.Id }, expect: $"native: {nativeEnglish.Name}");
+
+            var nativeCzech = native.FirstOrDefault(v => v.LanguageTag.StartsWith("cs", StringComparison.OrdinalIgnoreCase));
+            if (nativeCzech is null)
+                Add("Native Czech", "skip", null, null, "no native Czech voice");
+            else
+                await SpeakAsync("Native Czech", "Dobrý den, tohle je vlastní český hlas prohlížeče.",
+                    new SpeechOptions { VoiceId = nativeCzech.Id }, expect: $"native: {nativeCzech.Name}");
+
+            // Bundled engines come first: Piper must win even when the system has a Czech voice.
+            await SpeakAsync("Language cs-CZ only", "Tuhle větu vybral jen jazyk, bez konkrétního hlasu.",
+                new SpeechOptions { Language = "cs-CZ" }, expect: "piper: Jirka (Piper)");
+            await SpeakAsync("No voice, no language", "Default voice. Výchozí hlas.",
+                new SpeechOptions(), expect: "piper:");
+
+            await SpeakAsync("Piper rate 1.5, pitch 1.2", "Faster and a little higher, but still clear.",
+                new SpeechOptions { VoiceId = PiperEnglish, Rate = 1.5f, Pitch = 1.2f }, expect: "piper: LJSpeech (Piper)");
+
+            await SpeakAsync("Piper long text", LongCzech, new SpeechOptions { VoiceId = PiperCzech },
+                $"{LongCzech.Length} characters", "piper: Jirka (Piper)");
+
+            await StopTestAsync();
+
+            var errors = await _helpers.InvokeAsync<string[]>("takeErrors");
+            Add("Errors in the page", errors.Length == 0 ? "ok" : "FAIL", null, null,
+                errors.Length == 0 ? "none" : string.Join(" | ", errors));
+
+            _status = _results.Any(r => r.Css == "fail") ? "Done – something failed, see the table." : "Done – all ok.";
+            await SaveAsync(startedAt, native);
+        }
+        catch (Exception e)
+        {
+            Add("Test run", "FAIL", null, null, $"{e.GetType().Name}: {e.Message}");
+            _status = "Test run crashed.";
+        }
+        finally
+        {
+            _running = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadVoicesAsync()
+    {
+        _status = "Waiting for voices…";
+        StateHasChanged();
+
+        var watch = Stopwatch.StartNew();
+        _voices = (await Speech.GetVoicesAsync()).ToList();
+        // Engines register on their own schedule; the browser may list its voices late.
+        while (watch.Elapsed < TimeSpan.FromSeconds(5) &&
+               (_voices.Count(v => v.Engine == "piper") < 2 || !_voices.Any(v => v.Engine == "native")))
+        {
+            await Task.Delay(500);
+            _voices = (await Speech.GetVoicesAsync()).ToList();
+        }
+
+        var native = _voices.Where(v => v.Engine == "native").ToList();
+        var piper = _voices.Where(v => v.Engine == "piper").ToList();
+        var languages = string.Join(", ", native.Select(v => v.LanguageTag).Distinct().Order());
+        Add("Voices", piper.Count >= 2 ? "ok" : "FAIL", null, watch.ElapsedMilliseconds,
+            $"native {native.Count} [{languages}]; piper {piper.Count} [{string.Join(", ", piper.Select(v => v.Name))}]" +
+            (native.Count == 0 ? "; waited 5 s for browser voices, none came" : ""));
+
+        if (!_subscribed)
+        {
+            Speech.SpeakingStateChanged += OnSpeakingStateChanged;
+            _subscribed = true;
+            // Interop calls run in order: once this returns, the subscription exists.
+            await Speech.IsSpeakingAsync();
+        }
+    }
+
+    private async Task PreloadAsync(string id)
+    {
+        _status = $"Loading {id}…";
+        StateHasChanged();
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            await Piper.PreloadAsync(id, timeout.Token);
+            Add($"Load {id}", "ok", null, watch.ElapsedMilliseconds, "model loaded into memory");
+        }
+        catch (Exception e)
+        {
+            Add($"Load {id}", "FAIL", null, watch.ElapsedMilliseconds, $"{e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    ///     Speaks and measures: start = audio started, total = finished (ms from SpeakAsync).
+    ///     <paramref name="expect" /> is the start of the expected "engine: voice" that spoke.
+    /// </summary>
+    private async Task SpeakAsync(string step, string text, SpeechOptions options, string? note = null, string? expect = null)
+    {
+        _status = $"Speaking: {step}…";
+        StateHasChanged();
+        if (_helpers is not null)
+            await _helpers.InvokeAsync<string[]>("takeSpoken");   // drop leftovers of earlier steps
+
+        var from = TransitionCount();
+        var t0 = _clock.ElapsedMilliseconds;
+        await Speech.SpeakAsync(text, options);
+
+        var start = await WaitForAsync(true, from, StartTimeout);
+        if (start is null)
+        {
+            await Speech.CancelAsync();
+            Add(step, "FAIL", null, null, $"did not start within {StartTimeout.TotalSeconds:0} s. {note} {await ErrorsAsync()}");
+            return;
+        }
+
+        var end = await WaitForAsync(false, start.Value.Index + 1, EndTimeout);
+        if (end is null)
+        {
+            await Speech.CancelAsync();
+            Add(step, "FAIL", start.Value.At - t0, null, $"did not finish within {EndTimeout.TotalSeconds:0} s. {note}");
+            return;
+        }
+
+        var errors = await ErrorsAsync();
+        var spoken = _helpers is null ? [] : await _helpers.InvokeAsync<string[]>("takeSpoken");
+        var voice = spoken.Length == 0 ? "unknown voice" : string.Join(", ", spoken);
+        var wrongVoice = expect is not null && !(spoken.Length == 1 && spoken[0].StartsWith(expect, StringComparison.Ordinal));
+        var result = errors.Length > 0 ? "FAIL" : wrongVoice ? "FAIL: wrong voice" : "ok";
+        var detail = $"{voice}{(wrongVoice ? $" (expected {expect})" : "")}. {note} {errors}".Trim().TrimEnd('.');
+        Add(step, result, start.Value.At - t0, end.Value.At - t0, detail);
+    }
+
+    private async Task StopTestAsync()
+    {
+        const string step = "Stop while speaking";
+        _status = $"{step}…";
+        StateHasChanged();
+
+        var from = TransitionCount();
+        await Speech.SpeakAsync(LongCzech, new SpeechOptions { VoiceId = PiperCzech });
+        var start = await WaitForAsync(true, from, StartTimeout);
+        if (start is null)
+        {
+            await Speech.CancelAsync();
+            Add(step, "FAIL", null, null, "did not start");
+            return;
+        }
+
+        await Task.Delay(1500);
+        var cancelAt = _clock.ElapsedMilliseconds;
+        await Speech.CancelAsync();
+        var end = await WaitForAsync(false, start.Value.Index + 1, TimeSpan.FromSeconds(5));
+        Add(step, end is null ? "FAIL" : "ok", null, end?.At - cancelAt,
+            end is null ? "still speaking 5 s after CancelAsync" : "total = ms from CancelAsync to silence");
+    }
+
+    private Task OnSpeakingStateChanged(bool speaking)
+    {
+        lock (_transitions)
+        {
+            _transitions.Add((speaking, _clock.ElapsedMilliseconds));
+            _changed?.TrySetResult();
+            _changed = null;
+        }
+        return Task.CompletedTask;
+    }
+
+    private int TransitionCount()
+    {
+        lock (_transitions)
+            return _transitions.Count;
+    }
+
+    private async Task<(int Index, long At)?> WaitForAsync(bool speaking, int fromIndex, TimeSpan timeout)
+    {
+        var deadline = _clock.Elapsed + timeout;
+        while (true)
+        {
+            Task signal;
+            lock (_transitions)
+            {
+                for (var i = fromIndex; i < _transitions.Count; i++)
+                {
+                    if (_transitions[i].Speaking == speaking)
+                        return (i, _transitions[i].At);
+                }
+
+                _changed ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                signal = _changed.Task;
+            }
+
+            var remaining = deadline - _clock.Elapsed;
+            if (remaining <= TimeSpan.Zero)
+                return null;
+            await Task.WhenAny(signal, Task.Delay(remaining));
+        }
+    }
+
+    private async Task<string> ErrorsAsync()
+    {
+        if (_helpers is null)
+            return "";
+        var errors = await _helpers.InvokeAsync<string[]>("takeErrors");
+        return errors.Length == 0 ? "" : "errors: " + string.Join(" | ", errors);
+    }
+
+    private void Add(string step, string result, long? startMs, long? totalMs, string detail)
+    {
+        _results.Add(new Row(step, result, startMs, totalMs, detail));
+        Log.LogInformation("OBS test | {Step} | {Result} | start {Start} ms | total {Total} ms | {Detail}",
+            step, result, startMs, totalMs, detail);
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync(DateTimeOffset startedAt, List<VoiceInfo> native)
+    {
+        var environment = _environment!;
+        var where = environment.ObsPluginVersion is not null ? "obs"
+            : environment.UserAgent.Contains("Firefox/") ? "firefox"
+            : environment.UserAgent.Contains("Edg/") ? "edge"
+            : environment.UserAgent.Contains("Chrome/") ? "chrome"
+            : "browser";
+        var folder = Path.Combine(HostEnvironment.ContentRootPath, "obs-test-results");
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, $"{startedAt:yyyyMMdd-HHmmss}-{where}.json");
+
+        var report = new
+        {
+            startedAt,
+            environment,
+            nativeVoices = native.Select(v => new { v.Name, v.LanguageTag, v.IsDefault, v.IsLocalService }),
+            piperVoices = _voices.Where(v => v.Engine == "piper").Select(v => new { v.Id, v.Name, v.LanguageTag }),
+            results = _results
+        };
+        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        _savedTo = file;
+        Log.LogInformation("OBS test results saved to {File}", file);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_subscribed)
+            Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
+        if (_helpers is not null)
+        {
+            try
+            {
+                await _helpers.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // Circuit already gone.
+            }
+        }
+    }
+}
