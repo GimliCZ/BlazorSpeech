@@ -1,4 +1,4 @@
-// fetch-voice.mjs – downloads one Piper voice for a BlazorSpeech.Voice.* package.
+// fetch-voice.mjs – provides one Piper voice for a BlazorSpeech.Voice.* package.
 //
 // Runs at BUILD time on the developer's machine, never in the browser: the
 // files end up in the package's wwwroot and are served by the app itself.
@@ -6,11 +6,16 @@
 // files are taken: <key>.onnx, <key>.onnx.json and MODEL_CARD (the license).
 // Each is checked against the size and MD5 listed in that repository's
 // voices.json at the same revision, and voice.lock.json records what was
-// downloaded (including SHA-256). When voice.lock.json already matches the key
-// and revision and the files are intact, nothing is downloaded.
+// downloaded (including SHA-256).
+//
+// MSBuild runs this on every build. When voice.lock.json matches the key and
+// revision and every file still matches the lock, nothing is downloaded and
+// no network is needed. A file is re-hashed only when its size or
+// modification time differs from the last check (cached in --state).
 //
 // Usage:
 //   node fetch-voice.mjs --key cs_CZ-jirka-medium --out <dir> [--revision main]
+//                        [--state <verified.json>]
 //                        [--license-template <VOICE-LICENSE.md> --license-out <LICENSE.md>]
 // With --license-template, --license-out is written: the template followed by
 // the voice's MODEL_CARD, so the package license shows the model's own terms.
@@ -21,7 +26,7 @@
 //                          the MSBuild target sets it
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const DEFAULT_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve";
@@ -44,6 +49,20 @@ function parseArgs(argv) {
     return args;
 }
 
+// For messages only: a mirror URL may carry credentials.
+function redact(url) {
+    try {
+        const u = new URL(url);
+        u.username = "";
+        u.password = "";
+        u.search = "";
+        u.hash = "";
+        return u.href;
+    } catch {
+        return "(custom source)";
+    }
+}
+
 async function download(url) {
     let lastError;
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -61,39 +80,79 @@ async function download(url) {
     fail(`could not download ${redact(url)}: ${lastError?.cause?.message ?? lastError?.message ?? lastError}`);
 }
 
-// voice.lock.json ships inside the package: never record credentials or tokens.
-function redact(url) {
+const hash = (algorithm, data) => createHash(algorithm).update(data).digest("hex");
+
+function readJson(path) {
     try {
-        const u = new URL(url);
-        u.username = "";
-        u.password = "";
-        u.search = "";
-        u.hash = "";
-        return u.href;
+        return JSON.parse(readFileSync(path, "utf8"));
     } catch {
-        return "(custom source)";
+        return undefined;
     }
 }
 
-const hash = (algorithm, data) => createHash(algorithm).update(data).digest("hex");
+function writeIfChanged(path, text) {
+    let current;
+    try {
+        current = readFileSync(path, "utf8");
+    } catch {
+        current = undefined;
+    }
+    if (current !== text) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, text);
+    }
+}
 
 const args = parseArgs(process.argv.slice(2));
 const key = args.key;
 const out = args.out;
 const revision = args.revision || "main";
+const statePath = args.state;
+const licenseTemplate = args["license-template"];
+const licenseOut = args["license-out"];
 if (!key || !KEY_PATTERN.test(key))
     fail("--key must be a Piper voice key such as cs_CZ-jirka-medium");
 if (!out)
     fail("--out is required");
 if (!REVISION_PATTERN.test(revision))
     fail("--revision must be a branch, tag or commit id");
-
-const licenseTemplate = args["license-template"];
-const licenseOut = args["license-out"];
 if (!licenseTemplate !== !licenseOut)
     fail("--license-template and --license-out go together");
+
 const expected = [`${key}.onnx`, `${key}.onnx.json`, "MODEL_CARD"];
 const lockPath = join(out, "voice.lock.json");
+
+/** name → { size, mtimeMs, sha256 } of files whose hash was checked. */
+const verified = (statePath && readJson(statePath)?.[key]) || {};
+
+function saveState() {
+    if (statePath)
+        writeIfChanged(statePath, JSON.stringify({ [key]: verified }, null, 2) + "\n");
+}
+
+function matchesLock(name, meta) {
+    let stat;
+    try {
+        stat = statSync(join(out, name));
+    } catch {
+        return false;
+    }
+    if (stat.size !== meta.size)
+        return false;
+    const seen = verified[name];
+    if (seen && seen.size === stat.size && seen.mtimeMs === stat.mtimeMs && seen.sha256 === meta.sha256)
+        return true;
+    const sha256 = hash("sha256", readFileSync(join(out, name)));
+    verified[name] = { size: stat.size, mtimeMs: stat.mtimeMs, sha256 };
+    return sha256 === meta.sha256;
+}
+
+function upToDate() {
+    const lock = readJson(lockPath);
+    if (lock?.key !== key || lock?.revision !== revision || typeof lock.files !== "object" || lock.files === null)
+        return false;
+    return expected.every(name => !!lock.files[name] && matchesLock(name, lock.files[name]));
+}
 
 function writeLicense() {
     if (!licenseTemplate)
@@ -105,50 +164,19 @@ function writeLicense() {
         fail(`cannot read --license-template: ${err.message}`);
     }
     const card = readFileSync(join(out, "MODEL_CARD"), "utf8").trimEnd();
-    const text = `${template}\n\n---\n\n# Voice model card (MODEL_CARD of ${key})\n\n${card}\n`;
-    let current;
-    try {
-        current = readFileSync(licenseOut, "utf8");
-    } catch {
-        current = undefined;
-    }
-    if (current !== text) {
-        mkdirSync(dirname(licenseOut), { recursive: true });
-        writeFileSync(licenseOut, text);
-    }
-}
-
-function upToDate() {
-    let lock;
-    try {
-        lock = JSON.parse(readFileSync(lockPath, "utf8"));
-    } catch {
-        return false;
-    }
-    if (lock?.key !== key || lock?.revision !== revision || typeof lock.files !== "object")
-        return false;
-    return expected.every(name => {
-        const meta = lock.files[name];
-        try {
-            const data = readFileSync(join(out, name));
-            return !!meta && data.length === meta.size && hash("sha256", data) === meta.sha256;
-        } catch {
-            return false;
-        }
-    });
+    writeIfChanged(licenseOut, `${template}\n\n---\n\n# Voice model card (MODEL_CARD of ${key})\n\n${card}\n`);
 }
 
 if (upToDate()) {
+    saveState();
     writeLicense();
-    // Newer than the MSBuild inputs again, so the target is skipped next time.
-    const now = new Date();
-    utimesSync(lockPath, now, now);
-    console.log(`fetch-voice: ${key} (${revision}) is up to date`);
     process.exit(0);
 }
 
+const custom = !!process.env.PIPER_VOICES_BASE_URL;
 const base = (process.env.PIPER_VOICES_BASE_URL || DEFAULT_BASE).replace(/\/+$/, "");
 const root = `${base}/${encodeURIComponent(revision)}`;
+console.log(`fetch-voice: downloading ${key} (${revision}) from ${custom ? redact(base) : "huggingface.co"}`);
 
 let catalog;
 try {
@@ -175,8 +203,17 @@ const wanted = expected.map(name => {
 // Start clean so a changed key or revision can't leave stale files behind.
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
+for (const name of Object.keys(verified))
+    delete verified[name];
 
-const lock = { key, revision, source: redact(root), files: {} };
+// voice.lock.json ships in the package and is served by every app using it:
+// record where the files come from by name only, never a mirror's URL.
+const lock = {
+    key,
+    revision,
+    source: custom ? "mirror of rhasspy/piper-voices" : "huggingface.co/rhasspy/piper-voices",
+    files: {}
+};
 for (const { name, path, meta } of wanted) {
     const url = `${root}/${path.split("/").map(encodeURIComponent).join("/")}`;
     console.log(`fetch-voice: ${name} (${(meta.size_bytes / 1024 / 1024).toFixed(1)} MB)`);
@@ -189,13 +226,15 @@ for (const { name, path, meta } of wanted) {
         fail(`${name}: MD5 ${md5} does not match voices.json (${meta.md5_digest})`);
 
     const target = join(out, name);
+    const sha256 = hash("sha256", data);
     writeFileSync(`${target}.part`, data);
     renameSync(`${target}.part`, target);
-    lock.files[name] = { path, size: data.length, md5, sha256: hash("sha256", data) };
+    lock.files[name] = { path, size: data.length, md5, sha256 };
+    verified[name] = { size: data.length, mtimeMs: statSync(target).mtimeMs, sha256 };
 }
 
 writeLicense();
-
-// Written last: MSBuild treats this file as "voice is complete".
+// Written last: without a matching lock the voice counts as missing.
 writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
+saveState();
 console.log(`fetch-voice: ${key} ready in ${out}`);

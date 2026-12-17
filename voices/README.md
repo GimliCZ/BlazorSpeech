@@ -33,10 +33,11 @@ dotnet pack  voices/BlazorSpeech.Voices.sln -c Release -o artifacts
 The voice projects are deliberately not in `BlazorSpeech.sln`, so building the
 library does not download about 120 MB of voices.
 
-- The download runs again only when `PiperVoiceKey` or `PiperVoicesRevision`
-  changes. A later build (even after `dotnet clean`) reuses the files offline
-  as long as they match `voice.lock.json`. Delete `wwwroot/voice` to force a
-  fresh download.
+- Every build checks the files against `voice.lock.json` (offline; a file is
+  re-hashed only when its size or modification time changed) and downloads
+  again only when `PiperVoiceKey` or `PiperVoicesRevision` changes or a file
+  is missing or modified, so a broken voice can't be packed. Delete
+  `wwwroot/voice` to force a fresh download.
 - `PiperVoicesRevision` (default `main`) selects the piper-voices revision.
   `main` moves; for reproducible packages pass a commit id:
   `dotnet pack ... -p:PiperVoicesRevision=<commit>`.

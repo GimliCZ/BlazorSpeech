@@ -22,11 +22,13 @@ public sealed class PiperVoices : IPiperVoices
     public async ValueTask PreloadAsync(string voiceKey, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(voiceKey);
+        ArgumentNullException.ThrowIfNull(voiceKey);
 
         var key = voiceKey.StartsWith(IdPrefix, StringComparison.Ordinal)
             ? voiceKey[IdPrefix.Length..]
             : voiceKey;
+        if (string.IsNullOrWhiteSpace(key))
+            throw new ArgumentException("A Piper voice key or \"piper:\" voice id is required.", nameof(voiceKey));
 
         var module = await _moduleTask.Value;
         await module.InvokeVoidAsync("preloadPiperVoice", ct, key);

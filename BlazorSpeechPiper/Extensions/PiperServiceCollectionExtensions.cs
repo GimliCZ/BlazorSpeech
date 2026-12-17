@@ -14,7 +14,8 @@ public static class PiperServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddBlazorSpeechPiper(this IServiceCollection services)
     {
-        services.TryAddTransient<IPiperVoices, PiperVoices>();
+        // One per circuit (Server) or app (WebAssembly): it only holds the JS module handle.
+        services.TryAddScoped<IPiperVoices, PiperVoices>();
         return services;
     }
 }

@@ -55,8 +55,7 @@ export class PiperProvider {
 
         this._options = {
             maxLoadedModels: 2,
-            allowCrossOrigin: false,
-            ...options
+            allowCrossOrigin: false
         };
 
         /** @type {Map<string, object>} key → voice descriptor */
@@ -71,6 +70,28 @@ export class PiperProvider {
         this._jobSeq = 0;
         this._paused = false;
         this._disposed = false;
+
+        this.configure(options);
+    }
+
+    /**
+     * Change engine options; works at any time, also after voices were added
+     * (voice packages add theirs when Blazor starts).
+     * @param {object} [options]
+     * @param {number} [options.maxLoadedModels] - applies now: extra idle models are unloaded
+     * @param {boolean} [options.allowCrossOrigin] - applies to voices added afterwards
+     */
+    configure(options = {}) {
+        this._throwIfDisposed();
+        const { maxLoadedModels, allowCrossOrigin } = options ?? {};
+        if (maxLoadedModels !== undefined) {
+            if (!Number.isInteger(maxLoadedModels) || maxLoadedModels < 1)
+                throw new Error("maxLoadedModels must be a whole number of at least 1");
+            this._options.maxLoadedModels = maxLoadedModels;
+            this._worker?.postMessage({ type: "configure", maxLoadedModels });
+        }
+        if (allowCrossOrigin !== undefined)
+            this._options.allowCrossOrigin = !!allowCrossOrigin;
     }
 
     /* ---------- voices ---------- */
@@ -513,15 +534,9 @@ export function preloadPiperVoice(key) {
 }
 
 /**
- * Configure the engine. Call before adding voices.
+ * Configure the engine. Can be called at any time; see PiperProvider.configure.
  * @param {{maxLoadedModels?: number, allowCrossOrigin?: boolean}} options
  */
 export function configurePiper(options) {
-    const current = globalThis[INSTANCE_KEY];
-    if (current && !current._disposed && (current._voices.size > 0 || current._worker))
-        throw new Error("configurePiper must be called before any voice is added");
-    current?.dispose();
-    const instance = new PiperProvider(options);
-    globalThis[INSTANCE_KEY] = instance;
-    registerProvider(instance);
+    engine().configure(options);
 }

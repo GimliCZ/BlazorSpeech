@@ -1,11 +1,14 @@
 <Project>
     <!--
-      Downloads the voice (model, config, MODEL_CARD) into wwwroot/voice at build
-      time, on the developer's machine, with size/MD5 checks against the
-      piper-voices voices.json. Needs Node.js 18+ and access to huggingface.co
-      (or PIPER_VOICES_BASE_URL pointing at a mirror) the first time, and again
-      only when PiperVoiceKey or PiperVoicesRevision changes. Browsers only ever
-      load the files from the app's own origin. The files are not committed.
+      Provides the voice (model, config, MODEL_CARD) in wwwroot/voice at build
+      time, on the developer's machine. The first build downloads it with
+      size/MD5 checks against the piper-voices voices.json; this needs Node.js
+      18+ and access to huggingface.co (or PIPER_VOICES_BASE_URL pointing at a
+      mirror). Later builds only check the files against voice.lock.json
+      (offline, cheap) and download again when PiperVoiceKey or
+      PiperVoicesRevision changes or a file is missing or modified. Browsers
+      only ever load the files from the app's own origin. The files are not
+      committed.
     -->
     <PropertyGroup>
         <PiperVoiceDir>$(MSBuildProjectDirectory)\wwwroot\voice</PiperVoiceDir>
@@ -20,30 +23,19 @@
         <None Include="$(PiperVoiceWorkDir)LICENSE.md" Pack="true" PackagePath="\" Visible="false" />
     </ItemGroup>
 
-    <Target Name="PiperCheckVoiceKey" BeforeTargets="PiperWriteVoiceStamp">
-        <Error Condition="'$(PiperVoiceKey)' == ''" Text="Set PiperVoiceKey in $(MSBuildProjectFile)." />
-    </Target>
-
-    <!-- Changes only when the key or revision changes, so a version bump does not re-run the fetch. -->
-    <Target Name="PiperWriteVoiceStamp" BeforeTargets="PiperFetchVoice" Condition="'$(DesignTimeBuild)' != 'true'">
-        <MakeDir Directories="$(PiperVoiceWorkDir)" />
-        <WriteLinesToFile File="$(PiperVoiceWorkDir)voice.stamp"
-                          Lines="$(PiperVoiceKey);$(PiperVoicesRevision)"
-                          Overwrite="true"
-                          WriteOnlyWhenDifferent="true" />
-    </Target>
-
+    <!--
+      Runs on every build: fetch-voice.mjs decides whether anything is missing,
+      so a deleted or modified voice file can never be packed or served.
+    -->
     <Target Name="PiperFetchVoice"
             Condition="'$(DesignTimeBuild)' != 'true'"
-            BeforeTargets="BeforeBuild;ResolveStaticWebAssetsInputs;ResolveProjectStaticWebAssets"
-            Inputs="$(PiperVoiceWorkDir)voice.stamp;$(MSBuildThisFileDirectory)tools\fetch-voice.mjs;$(MSBuildThisFileDirectory)VOICE-LICENSE.md"
-            Outputs="$(PiperVoiceDir)\voice.lock.json;$(PiperVoiceWorkDir)LICENSE.md">
-        <Message Importance="high" Text="BlazorSpeech voice: $(PiperVoiceKey) ($(PiperVoicesRevision)) into wwwroot/voice..." />
+            BeforeTargets="BeforeBuild;ResolveStaticWebAssetsInputs;ResolveProjectStaticWebAssets">
+        <Error Condition="'$(PiperVoiceKey)' == ''" Text="Set PiperVoiceKey in $(MSBuildProjectFile)." />
         <!-- no-warnings: Node's proxy notice would otherwise show up as an MSBuild warning. -->
-        <Exec Command="node --no-warnings &quot;$(MSBuildThisFileDirectory)tools/fetch-voice.mjs&quot; --key $(PiperVoiceKey) --revision $(PiperVoicesRevision) --out &quot;$(PiperVoiceDir)&quot; --license-template &quot;$(MSBuildThisFileDirectory)VOICE-LICENSE.md&quot; --license-out &quot;$(PiperVoiceWorkDir)LICENSE.md&quot;"
+        <Exec Command="node --no-warnings &quot;$(MSBuildThisFileDirectory)tools/fetch-voice.mjs&quot; --key $(PiperVoiceKey) --revision $(PiperVoicesRevision) --out &quot;$(PiperVoiceDir)&quot; --state &quot;$(PiperVoiceWorkDir)verified.json&quot; --license-template &quot;$(MSBuildThisFileDirectory)VOICE-LICENSE.md&quot; --license-out &quot;$(PiperVoiceWorkDir)LICENSE.md&quot;"
               EnvironmentVariables="NODE_USE_ENV_PROXY=$(PiperNodeUseEnvProxy)" />
         <!--
-          The fetch may have replaced wwwroot/voice after evaluation globbed it:
+          A download may have replaced wwwroot/voice after evaluation globbed it:
           drop Content items whose files are gone and add the new files once.
         -->
         <ItemGroup>

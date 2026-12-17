@@ -63,7 +63,9 @@ addPiperVoice({
 
 Voice URLs must be on the app's own origin (cross-origin URLs are rejected).
 `configurePiper({ maxLoadedModels })` limits how many models stay in memory
-(default 2; a model takes roughly 20–120 MB). A model is loaded on first use or
+(default 2; a model takes roughly 20–120 MB). It can be called at any time,
+also after voice packages have added their voices; idle models above the limit
+are unloaded right away. A model is loaded on first use or
 with `preloadPiperVoice(key)` / `IPiperVoices.PreloadAsync`; text is split into
 sentences, and the first sentence plays while the rest is still being
 synthesized.
