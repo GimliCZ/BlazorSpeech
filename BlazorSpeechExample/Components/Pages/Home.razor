@@ -54,11 +54,10 @@
                         <optgroup label="@group.Key">
                             @foreach (var voice in group)
                             {
-                                <option value="@voice.Id">
+                                <option value="@voice.Name">
                                     @voice.Name
                                     @(voice.IsDefault ? " ⭐" : "")
                                     @(voice.IsLocalService ? " (Local)" : " (Cloud)")
-                                    @($" [{voice.Engine}]")
                                 </option>
                             }
                         </optgroup>
@@ -221,7 +220,7 @@
         {
             var options = new SpeechOptions
             {
-                VoiceId = string.IsNullOrWhiteSpace(selectedVoice) ? null : selectedVoice,
+                VoiceName = string.IsNullOrWhiteSpace(selectedVoice) ? null : selectedVoice,
                 Rate = rate,
                 Pitch = pitch,
                 Volume = volume,
