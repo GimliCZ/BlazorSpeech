@@ -36,6 +36,13 @@ public sealed class PiperVoices : IPiperVoices
         await module.InvokeVoidAsync("preloadPiperVoice", ct, key);
     }
 
+    public async ValueTask ClearCacheAsync(CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var module = await _moduleTask.Value;
+        await module.InvokeAsync<bool>("clearPiperCache", ct);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_disposed)

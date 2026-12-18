@@ -1,6 +1,6 @@
 // check-catalog.mjs – checks voices/catalog.json against rhasspy/piper-voices.
 //
-// Needs huggingface.co (or PIPER_VOICES_BASE_URL, like fetch-voice.mjs). At the
+// Needs huggingface.co (or PIPER_VOICES_BASE_URL, like pin-voices.mjs). At the
 // catalog's revision, for every voice in the catalog:
 //   - it must still be listed in voices.json (voices are removed, e.g. at a
 //     speaker's request);
@@ -81,7 +81,7 @@ async function main() {
         console.log(`FAIL ${key}: ${message}`);
     };
 
-    // --only takes keys or package ids (pt_PT-tugao-medium for pt_PT-tugão-medium).
+    // --only takes keys, or keys without diacritics (pt_PT-tugao-medium for pt_PT-tugão-medium).
     const ascii = key => key.normalize("NFD").replace(/\p{M}/gu, "");
     if (only) {
         const unknown = only.filter(o => !catalog.voices.some(v => v.key === o || ascii(v.key) === o));

@@ -1,9 +1,10 @@
 namespace BlazorSpeech.Interfaces;
 
 /// <summary>
-///     Controls the offline Piper engine that is part of BlazorSpeech. Voices
-///     themselves are added by voice packages (BlazorSpeech.Voice.*) or from
-///     JavaScript (addPiperVoice).
+///     Controls the Piper engine that is part of BlazorSpeech. Its catalog voices
+///     are registered when Blazor starts and downloaded (verified by SHA-256, then
+///     cached by the browser) on first use; own voices are added from JavaScript
+///     (addPiperVoice).
 /// </summary>
 public interface IPiperVoices : IAsyncDisposable
 {
@@ -17,4 +18,11 @@ public interface IPiperVoices : IAsyncDisposable
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     ValueTask PreloadAsync(string voiceKey, CancellationToken ct = default);
+
+    /// <summary>
+    ///     Deletes every downloaded voice file from the browser's cache. Voices
+    ///     download again when next used. Models already in memory stay loaded.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    ValueTask ClearCacheAsync(CancellationToken ct = default);
 }

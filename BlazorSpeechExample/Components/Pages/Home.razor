@@ -10,7 +10,7 @@
 <div class="speech-demo">
     <h1>BlazorSpeech Example</h1>
     <p class="subtitle">
-        The browser's own voices plus offline Piper voices that sound the same everywhere, OBS included.
+        The browser's own voices plus Piper voices that run in the browser and sound the same everywhere, OBS included. A Piper voice is downloaded once, when it is first used, and checked against its SHA-256.
         <a href="obs">Automatic test for OBS and browsers</a>
     </p>
 
@@ -152,7 +152,7 @@
         <ul>
             <li>✅ A voice picked in the list always speaks.</li>
             <li>✅ Automatic: the language picks the voice. Built-in Piper voices first, then the browser's cloud voices, then its local ones; if one fails before it is heard, the next one in the same language takes over.</li>
-            <li>✅ Piper runs in the browser, offline, and sounds the same on every OS and in OBS.</li>
+            <li>✅ Piper runs in the browser and sounds the same on every OS and in OBS. Each voice is downloaded once (verified by SHA-256, then cached), so later runs work offline.</li>
             <li>✅ Every voice stays in the list; the browser's cloud voices need internet.</li>
             <li>✅ The first sentence of a Piper voice waits for its model (~60 MB) unless it was preloaded; this page preloads the voice for the chosen language.</li>
         </ul>
@@ -162,8 +162,8 @@
 @code {
     private static readonly Dictionary<string, string> Samples = new()
     {
-        ["en-US"] = "Hello! This is BlazorSpeech. The same offline voice works in OBS, Chrome, Edge and Firefox.",
-        ["cs-CZ"] = "Dobrý den! Tohle je BlazorSpeech. Stejný offline hlas funguje v OBS, Chromu, Edgi i Firefoxu."
+        ["en-US"] = "Hello! This is BlazorSpeech. The same voice works in OBS, Chrome, Edge and Firefox.",
+        ["cs-CZ"] = "Dobrý den! Tohle je BlazorSpeech. Stejný hlas funguje v OBS, Chromu, Edgi i Firefoxu."
     };
 
     private readonly CancellationTokenSource lifetime = new();
@@ -206,7 +206,7 @@
     {
         var source = voice.Engine == "native"
             ? voice.IsLocalService ? "browser, local" : "browser, cloud"
-            : $"built in ({voice.Engine}), offline";
+            : $"built in ({voice.Engine}), runs locally";
         return $"{voice.Name} · {source}{(voice.IsDefault ? " ⭐" : "")}";
     }
 

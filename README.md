@@ -25,8 +25,9 @@ provides simple JavaScript interop for working with browser `SpeechSynthesis` AP
 
 - Automatic detection of available speech voices
 - Voice loading that never hangs, even where the browser has no voices (OBS, Linux)
-- Built-in offline Piper engine (WebAssembly, no network at runtime): the same voice
-  on every OS and browser, OBS included; voices come as `BlazorSpeech.Voice.*` packages
+- Built-in Piper engine (WebAssembly, runs in the browser): the same voice on every
+  OS and browser, OBS included; 57 voices in 39 languages, each downloaded once when
+  first used and verified by SHA-256 (no model files in the package)
 - Pluggable engines: browser/OS voices, Piper, or your own
 - Simple integration with Blazor projects
 - Includes `cleanspeech.js` for easy JS interop
@@ -179,42 +180,66 @@ registerProvider(myEngine);
 providers can be registered before or after the library is first used. The
 provider contract is documented at the top of `cleanspeech.js`.
 
-### Offline voices (Piper)
+### Piper voices
 BlazorSpeech has a built-in [Piper](https://github.com/rhasspy/piper) engine
 that runs entirely in the browser: espeak-ng (phonemes) and ONNX Runtime Web
-(inference) are compiled to WebAssembly and run in a Web Worker. Every file is
-served by your app, so nothing is downloaded from the internet at runtime. That
-makes it usable where the browser's own voices are missing or limited, such as
-an OBS browser source, and the voice sounds the same on every OS and browser.
+(inference) are compiled to WebAssembly and run in a Web Worker; the text never
+leaves the browser. That makes it usable where the browser's own voices are
+missing or limited, such as an OBS browser source, and the voice sounds the
+same on every OS and browser.
 
-The engine needs no setup; it only needs voices. Each voice is a separate
-package that registers itself when Blazor starts (a Blazor JS initializer):
-```
-dotnet add package BlazorSpeech.Voice.cs_CZ-jirka-medium
-dotnet add package BlazorSpeech.Voice.en_US-ljspeech-medium
-```
-There are 57 voices in 39 languages, all under free licenses (public domain,
-CC0, CC BY, CC BY-SA, ...): see [voices/VOICES.md](voices/VOICES.md).
-The voice then appears in `GetVoicesAsync()` with `Engine == "piper"` and
-`Id == "piper:cs_CZ-jirka-medium"`. Speak with it like any other voice
-(`SpeechOptions.VoiceId`), or let `SpeechOptions.Language` pick it.
+The engine and its voice list come with the `BlazorSpeech` package and need no
+setup. Every voice of the catalog, 57 voices in 39 languages under free
+licenses (public domain, CC0, CC BY, CC BY-SA, ...; see
+[voices/VOICES.md](voices/VOICES.md)), appears in `GetVoicesAsync()` with
+`Engine == "piper"` and an id like `"piper:cs_CZ-jirka-medium"`. Speak with it
+like any other voice (`SpeechOptions.VoiceId`), or let `SpeechOptions.Language`
+pick it.
 
-A model is loaded on first use (a medium voice is about 60 MB, so the first
-sentence waits for it). To load it in advance, use `IPiperVoices`, which
-`AddBlazorSpeech()` registers:
+No model ships with the package. When a voice is first used (or preloaded),
+the browser downloads its model (a medium voice is about 60 MB) from the
+[piper-voices](https://huggingface.co/rhasspy/piper-voices) repository on
+Hugging Face and keeps it in the browser's cache, so later runs, also in OBS,
+load it from the cache and work offline. See [Security](#security-of-downloaded-voices).
+To load a voice in advance, use `IPiperVoices`, which `AddBlazorSpeech()` registers:
 ```razor
 @inject BlazorSpeech.Interfaces.IPiperVoices PiperVoices
 
 await PiperVoices.PreloadAsync("piper:cs_CZ-jirka-medium");
 ```
 Text is split into sentences, and the first sentence plays while the rest is
-still being synthesized.
+still being synthesized. `IPiperVoices.ClearCacheAsync()` deletes every
+downloaded voice from the browser's cache.
 
-Outside Blazor's startup scripts (`blazor.web.js`, `blazor.server.js`,
-`blazor.webassembly.js`), import a voice package's module and call `register()`:
-`import("/_content/BlazorSpeech.Voice.cs_CZ-jirka-medium/BlazorSpeech.Voice.cs_CZ-jirka-medium.lib.module.js").then(m => m.register())`.
-How voice packages are built, and how to add another voice:
-[voices/README.md](voices/README.md).
+#### Security of downloaded voices
+A voice file is trusted only by its content, never by where it came from:
+- The library carries the SHA-256 and size of every model and config
+  ([piper-voices.js](BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary/piper/piper-voices.js),
+  generated from [voices/catalog.json](voices/catalog.json)). URLs point at a
+  fixed commit of piper-voices, never at a branch.
+- A download is read with a hard size limit and hashed (WebCrypto, or a
+  built-in SHA-256 where WebCrypto is missing) before anything parses it. A
+  mismatch fails the voice; the bytes are not used and not cached.
+- The cache (Cache API, `blazorspeech-piper-v1`) holds only verified files,
+  keyed by their hash, and every read hashes the file again: a changed or
+  damaged entry is deleted and downloaded again.
+- Requests carry no cookies and no referrer. Hugging Face sees the user's IP
+  address and which voice is downloaded; nothing else.
+- The config is validated (types and ranges of the fields the engine uses) and
+  the model is parsed by ONNX Runtime in a worker. Before a hash is pinned,
+  `voices/tools/pin-voices.mjs` checks each file against piper-voices' own
+  size, MD5 and Git LFS SHA-256, and audits the model (standard ONNX operators
+  only, no external data, no custom functions). See [voices/README.md](voices/README.md).
+
+Apps with a Content Security Policy need `connect-src https://huggingface.co
+https://*.hf.co` for the downloads. To serve the voices yourself (an offline
+setup, or no requests to Hugging Face), copy the files of the pinned revision
+to your app with the same folder layout and point the engine at them; they are
+still checked against the same hashes:
+```js
+import { configurePiper } from "/_content/BlazorSpeech/BlazorSpeechLibrary/piper/piper-provider.js";
+configurePiper({ voiceBaseUrl: "/piper-voices/" });
+```
 
 #### Your own voice files
 Serve a Piper voice (`.onnx` + `.onnx.json`) from your app, for example from
@@ -231,10 +256,13 @@ addPiperVoice({
     preload: true
 });
 ```
-Voice URLs must be on the app's own origin (cross-origin URLs are rejected).
+Voice URLs without `modelSha256` and `configSha256` (hex SHA-256 of the files,
+with `modelSize`/`configSize` in bytes) must be on the app's own origin; with
+them, files may come from anywhere and are verified and cached like catalog
+voices.
 `configurePiper({ maxLoadedModels })` limits how many models stay in memory
 (default 2; a model takes roughly 20–120 MB). It can be called at any time,
-also after voice packages have added their voices; idle models above the limit
+also after voices were added; idle models above the limit
 are unloaded right away.
 
 #### Audio and autoplay
@@ -254,13 +282,15 @@ about 1.5 s with the error `not-allowed`, like the browser's own voices.
 #### Licenses
 BlazorSpeech is GPL-3.0-only. The bundled runtimes and their licenses are
 listed in [THIRD-PARTY-NOTICES.md](BlazorSpeechLibrary/THIRD-PARTY-NOTICES.md).
-Piper voices have their own licenses (see each voice's `MODEL_CARD`, which
-voice packages include in their package license); check them before shipping
-a voice. Some allow non-commercial use only.
+Piper voices have their own licenses, listed in
+[voices/VOICES.md](voices/VOICES.md) (each voice's `MODEL_CARD` is next to its
+model on Hugging Face). BlazorSpeech does not redistribute the models: the
+browser downloads them from piper-voices. Voices whose terms are not free
+(non-commercial, unclear) are not in the catalog.
 
 ### Example app
-[BlazorSpeechExample](BlazorSpeechExample/README.md) uses the library and every
-catalog voice straight from this repository: a player for every voice at `/`, and an
+[BlazorSpeechExample](BlazorSpeechExample/README.md) uses the library and its
+voice catalog straight from this repository: a player for every voice at `/`, and an
 automatic test for OBS, Chrome, Edge and Firefox at `/obs`.
 ```
 dotnet run --project BlazorSpeechExample
@@ -271,9 +301,9 @@ Needs the .NET 10 SDK and **Node.js 18+ with npm**. The Piper runtime
 (`wwwroot/BlazorSpeechLibrary/piper/vendor`, about 33 MB of WebAssembly and
 espeak-ng data) is not committed: the first `dotnet build` copies it from the
 npm packages pinned in `BlazorSpeechLibrary/package.json`. To refresh it by
-hand: `npm ci && npm run vendor` in `BlazorSpeechLibrary`. The example also
-downloads every catalog voice (a few GB) from Hugging Face on its first build (see
-[voices/README.md](voices/README.md)).
+hand: `npm ci && npm run vendor` in `BlazorSpeechLibrary`. No voice is
+downloaded at build time; how the voice list is made:
+[voices/README.md](voices/README.md).
 
 ### Warning
 Blazor Server sends the voice list from the browser in one SignalR message.

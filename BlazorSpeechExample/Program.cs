@@ -17,8 +17,8 @@ builder.Services.AddRazorComponents()
 builder.Services.AddSignalR(options => { options.EnableDetailedErrors = true; });
 
 
-// Browser voices plus the built-in offline Piper engine; the voices come from
-// the BlazorSpeech.Voice.* projects referenced in the .csproj.
+// Browser voices plus the built-in Piper engine with its voice catalog (each
+// voice is downloaded by the browser when first used, verified and cached).
 builder.Services.AddBlazorSpeech();
 
 var app = builder.Build();

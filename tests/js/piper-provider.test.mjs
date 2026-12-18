@@ -6,7 +6,7 @@ globalThis.window = globalThis;
 const { addPiperVoice } = await import(dir + "/piper/piper-provider.js");
 const { getVoices } = await import(dir + "/cleanspeech.min.js");
 
-// Voice packages register in no fixed order: the list (and so the voice a
+// Voices may be added in any order: the list (and so the voice a
 // language picks) must not depend on it.
 const voice = (key, name, lang) => ({ key, name, lang, modelUrl: `https://x/${key}.onnx`, configUrl: `https://x/${key}.onnx.json` });
 addPiperVoice(voice("en_US-norman-medium", "Norman", "en-US"));
@@ -18,6 +18,53 @@ const ids = (await getVoices()).filter(v => v.engine === "piper").map(v => v.id)
 assert.deepEqual(ids, ["piper:cs_CZ-jirka-medium", "piper:cs_CZ-kasandra-medium", "piper:en_US-ljspeech-medium",
     "piper:en_US-norman-medium", "piper:pt_PT-tugão-medium"]);
 assert.throws(() => addPiperVoice(voice("../evil", "Evil", "en-US")), /key/);
+
+// Integrity data is validated; a voice from another origin needs it.
+const { PiperProvider } = await import(dir + "/piper/piper-provider.js");
+const { PIPER_VOICES, PIPER_VOICES_BASE_URL } = await import(dir + "/piper/piper-voices.js");
+globalThis.location = new URL("https://app.example/page");
+const p = new PiperProvider();
+const hex = "ab".repeat(32);
+assert.throws(() => p.addVoice({ ...voice("en_US-x-medium", "X", "en-US"), modelSha256: "nothex" }), /modelSha256 must be 64 hex/);
+assert.throws(() => p.addVoice({ ...voice("en_US-x-medium", "X", "en-US"), configSize: 1.5 }), /configSize/);
+assert.throws(() => p.addVoice(voice("en_US-x-medium", "X", "en-US")), /need modelSha256 and configSha256/, "cross-origin without hashes");
+assert.throws(() => p.addVoice({ ...voice("en_US-x-medium", "X", "en-US"), modelUrl: "data:,x", modelSha256: hex, configSha256: hex }), /http\(s\)/);
+p.addVoice({ ...voice("en_US-x-medium", "X", "en-US"), modelSha256: hex.toUpperCase(), configSha256: hex });
+assert.equal(p._voices.get("en_US-x-medium").model.sha256, hex, "hash normalized to lower case");
+p.addVoice({ key: "own", name: "Own", lang: "en", modelUrl: "/v/own.onnx", configUrl: "/v/own.onnx.json" });
+assert.equal(p._voices.get("own").model.url, "https://app.example/v/own.onnx", "same origin without hashes is fine");
+
+// The catalog: every voice registered, URLs on the pinned revision, hashes passed to the worker.
+assert.ok(PIPER_VOICES_BASE_URL.startsWith("https://huggingface.co/rhasspy/piper-voices/resolve/") && /\/[0-9a-f]{40}\/$/.test(PIPER_VOICES_BASE_URL), "pinned to a commit");
+assert.throws(() => PIPER_VOICES.push({}), TypeError, "catalog is frozen");
+if (PIPER_VOICES.length === 0) {
+    console.log("note: voice catalog not pinned yet; catalog checks skipped");
+} else {
+    p.addCatalogVoices();
+    assert.ok(PIPER_VOICES.length > 0);
+    for (const entry of PIPER_VOICES) {
+        const d = p._voices.get(entry.key);
+        assert.ok(d, entry.key);
+        assert.equal(d.model.url, new URL(entry.path + ".onnx", PIPER_VOICES_BASE_URL).href);
+        assert.equal(d.config.sha256, entry.config.sha256);
+        assert.equal(d.modelId, `sha256:${entry.model.sha256}|${entry.config.sha256}`);
+    }
+    assert.ok(PIPER_VOICES_BASE_URL.startsWith("https://huggingface.co/rhasspy/piper-voices/resolve/") && /\/[0-9a-f]{40}\/$/.test(PIPER_VOICES_BASE_URL), "pinned to a commit");
+    const first = PIPER_VOICES[0];
+    assert.deepEqual(p._workerVoice(p._voices.get(first.key)).model, { url: new URL(first.path + ".onnx", PIPER_VOICES_BASE_URL).href, ...first.model });
+    // A mirror (or the app itself) can serve the same files; hashes stay the catalog's.
+    p.configure({ voiceBaseUrl: "/mirror" });
+    assert.equal(p._voices.get(first.key).model.url, new URL(`/mirror/${first.path}.onnx`, "https://app.example").href);
+    assert.equal(p._voices.get(first.key).model.sha256, first.model.sha256);
+    assert.throws(() => p.configure({ voiceBaseUrl: "file:///etc/" }), /http\(s\)/);
+    // An own voice under a catalog key is not replaced by a later base change.
+    p.addVoice({ key: first.key, name: "Mine", lang: "en", modelUrl: "/mine.onnx", configUrl: "/mine.onnx.json" });
+    p.configure({ voiceBaseUrl: "/other/" });
+    assert.equal(p._voices.get(first.key).name, "Mine");
+    assert.throws(() => PIPER_VOICES.push({}), TypeError, "catalog is frozen");
+    assert.throws(() => { "use strict"; PIPER_VOICES[0].model.sha256 = hex; }, TypeError);
+}
+p.dispose();
 
 console.log("ALL OK");
 process.exit(0);

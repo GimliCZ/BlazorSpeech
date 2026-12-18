@@ -1,24 +1,22 @@
 # BlazorSpeech example
 
 The one example app of this repository. It uses the library (with its built-in
-Piper engine) and every voice package of the catalog
-([57 voices in 39 languages](../voices/VOICES.md)) straight from the source, so it always
-shows the current code. Use it to try the voices and to test them in OBS,
+Piper engine and its catalog of [57 voices in 39 languages](../voices/VOICES.md))
+straight from the source, so it always shows the current code. Use it to try the voices and to test them in OBS,
 Chrome, Edge and Firefox on any OS.
 
 ## Run
 
 Needs the .NET 10 SDK, Node.js 18+ with npm, and internet access on the first
-build (it downloads the voices from Hugging Face and the WebAssembly runtime
-from npm, a few GB together; later builds work offline).
+build (it copies the WebAssembly runtime from npm). The browser downloads a
+Piper voice from Hugging Face the first time it is used (about 60 MB each,
+verified by SHA-256) and loads it from its cache afterwards.
 
 ```sh
 dotnet run --project BlazorSpeechExample
 ```
 
-In Rider or Visual Studio, open `BlazorSpeech.sln`: it holds the library, the
-example and every voice project (the IDEs restore only projects in the
-solution).
+In Rider or Visual Studio, open `BlazorSpeech.sln` (the library and the example).
 
 The app listens on http://localhost:5158.
 

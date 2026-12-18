@@ -135,9 +135,9 @@
             foreach (var id in new[] { PiperCzech, PiperEnglish })
                 await PreloadAsync(id);
 
-            await SpeakAsync("Piper Czech", "Dobrý den. Tohle je offline český hlas Jirka. Běží celý v prohlížeči, bez internetu.",
+            await SpeakAsync("Piper Czech", "Dobrý den. Tohle je český hlas Jirka. Běží celý v prohlížeči.",
                 new SpeechOptions { VoiceId = PiperCzech }, expect: "piper: Jirka (Piper)");
-            await SpeakAsync("Piper English", "Hello! This is the offline English voice. It runs entirely in the browser.",
+            await SpeakAsync("Piper English", "Hello! This is the English Piper voice. It runs entirely in the browser.",
                 new SpeechOptions { VoiceId = PiperEnglish }, expect: "piper: LJSpeech (Piper)");
 
             var nativeEnglish = native.FirstOrDefault(v => v.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase));
@@ -168,9 +168,9 @@
             var (defaultEngine, why) = ExpectedDefault(native);
             await SpeakAsync("No voice, no language", "Default voice. Výchozí hlas.",
                 new SpeechOptions(), $"{why}; may include loading the model", defaultEngine);
-            await SpeakAsync("Piper Czech, Kasandra", "Dobrý den. Já jsem Kasandra, druhý offline český hlas.",
+            await SpeakAsync("Piper Czech, Kasandra", "Dobrý den. Já jsem Kasandra, druhý český hlas.",
                 new SpeechOptions { VoiceId = PiperCzechFemale }, "includes loading the model", "piper: Kasandra (Piper)");
-            await SpeakAsync("Piper English, Norman", "Hello! I am Norman, another offline English voice.",
+            await SpeakAsync("Piper English, Norman", "Hello! I am Norman, another English voice.",
                 new SpeechOptions { VoiceId = PiperEnglishMale }, "includes loading the model", "piper: Norman (Piper)");
 
             await StopTestAsync();

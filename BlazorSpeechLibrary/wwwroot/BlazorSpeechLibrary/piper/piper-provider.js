@@ -1,12 +1,17 @@
-// piper-provider.js – offline Piper (VITS) engine for BlazorSpeech.
+// piper-provider.js – Piper (VITS) engine for BlazorSpeech, running in the browser.
 //
 // Synthesis runs in a Web Worker (espeak-ng phonemizer + ONNX Runtime Web,
-// both WASM), audio plays through Web Audio. All files come from the page's
-// own origin: the runtime from this folder, the voice from the URLs passed to
-// addPiperVoice(). Cross-origin voice URLs are rejected, so nothing is
-// downloaded from the internet at runtime.
+// both WASM), audio plays through Web Audio. The runtime comes from this
+// folder (the app's own origin).
 //
-// Usage:
+// Voices: the library registers every voice of its catalog (piper-voices.js,
+// generated from voices/catalog.json). A catalog voice is downloaded only when
+// it is first used or preloaded, from the pinned piper-voices revision on
+// Hugging Face (or the mirror set with configurePiper({ voiceBaseUrl })), and
+// verified by SHA-256 and size before use, also when read back from the
+// browser's cache. See piper-store.js.
+//
+// Own voices:
 //   import { addPiperVoice } from "/_content/BlazorSpeech/BlazorSpeechLibrary/piper/piper-provider.js";
 //   addPiperVoice({
 //       key: "cs_CZ-jirka-medium",              // unique; becomes VoiceInfo.Id "piper:cs_CZ-jirka-medium"
@@ -14,7 +19,9 @@
 //       lang: "cs-CZ",
 //       modelUrl: "/voices/cs_CZ-jirka-medium.onnx",
 //       configUrl: "/voices/cs_CZ-jirka-medium.onnx.json",
-//       preload: true                           // load the model now instead of on first use
+//       preload: true,                          // load the model now instead of on first use
+//       modelSha256: "…", modelSize: 63201294,  // optional; required for another origin
+//       configSha256: "…", configSize: 4890
 //   });
 //
 // The engine registers itself with BlazorSpeech (engine id "piper") on first use.
@@ -27,11 +34,14 @@
 // the utterance fails with error "not-allowed" (like the browser's own voices).
 
 import { registerProvider } from "../cleanspeech.min.js";
+import { PIPER_VOICES, PIPER_VOICES_BASE_URL } from "./piper-voices.js";
+import { clearCache, pruneCache } from "./piper-store.js";
 
 const ENGINE_ID = "piper";
 const INSTANCE_KEY = Symbol.for("BlazorSpeech.piper");
 // Letters of any script: piper-voices has keys like pt_PT-tugão-medium.
 const KEY_PATTERN = /^[\p{L}\p{N}_.\-]+$/u;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 /** How long a blocked (autoplay policy) AudioContext may stay suspended before the utterance fails. */
 const AUTOPLAY_TIMEOUT_MS = 1500;
@@ -47,7 +57,7 @@ export class PiperProvider {
     /**
      * @param {object} [options]
      * @param {number} [options.maxLoadedModels=2] - models kept in memory (each 20–120 MB)
-     * @param {boolean} [options.allowCrossOrigin=false] - allow voice files from other origins
+     * @param {boolean} [options.allowCrossOrigin=false] - allow voice files from other origins without SHA-256
      */
     constructor(options = {}) {
         this.id = ENGINE_ID;
@@ -56,8 +66,11 @@ export class PiperProvider {
 
         this._options = {
             maxLoadedModels: 2,
-            allowCrossOrigin: false
+            allowCrossOrigin: false,
+            voiceBaseUrl: PIPER_VOICES_BASE_URL
         };
+        /** Keys of voices added by addCatalogVoices(), re-added when voiceBaseUrl changes. */
+        this._catalogKeys = new Set();
 
         /** @type {Map<string, object>} key → voice descriptor */
         this._voices = new Map();
@@ -77,14 +90,17 @@ export class PiperProvider {
 
     /**
      * Change engine options; works at any time, also after voices were added
-     * (voice packages add theirs when Blazor starts).
+     * (the catalog's voices are added when Blazor starts).
      * @param {object} [options]
      * @param {number} [options.maxLoadedModels] - applies now: extra idle models are unloaded
      * @param {boolean} [options.allowCrossOrigin] - applies to voices added afterwards
+     * @param {string} [options.voiceBaseUrl] - where catalog voices are downloaded from: a
+     *   mirror of piper-voices at the catalog's revision (same folder layout), e.g. "/piper-voices/"
+     *   to serve them from the app itself. Files are still checked against the catalog's SHA-256.
      */
     configure(options = {}) {
         this._throwIfDisposed();
-        const { maxLoadedModels, allowCrossOrigin } = options ?? {};
+        const { maxLoadedModels, allowCrossOrigin, voiceBaseUrl } = options ?? {};
         if (maxLoadedModels !== undefined) {
             if (!Number.isInteger(maxLoadedModels) || maxLoadedModels < 1)
                 throw new Error("maxLoadedModels must be a whole number of at least 1");
@@ -93,6 +109,44 @@ export class PiperProvider {
         }
         if (allowCrossOrigin !== undefined)
             this._options.allowCrossOrigin = !!allowCrossOrigin;
+        if (voiceBaseUrl !== undefined) {
+            if (typeof voiceBaseUrl !== "string" || !voiceBaseUrl)
+                throw new Error("voiceBaseUrl must be a URL");
+            const base = absoluteUrl(voiceBaseUrl.endsWith("/") ? voiceBaseUrl : `${voiceBaseUrl}/`);
+            if (!/^https?:$/.test(new URL(base).protocol))
+                throw new Error("voiceBaseUrl must be an http(s) URL");
+            this._options.voiceBaseUrl = base;
+            const keys = [...this._catalogKeys];
+            if (keys.length)
+                this.addCatalogVoices(keys);
+        }
+    }
+
+    /**
+     * Register voices of the built-in catalog (all of them by default). They
+     * download on first use; see the header of this file.
+     * @param {string[]} [keys] - only these catalog keys
+     */
+    addCatalogVoices(keys) {
+        this._throwIfDisposed();
+        const wanted = keys ? new Set(keys) : null;
+        for (const entry of PIPER_VOICES) {
+            if (wanted && !wanted.has(entry.key))
+                continue;
+            const url = file => new URL(entry.path + file, this._options.voiceBaseUrl).href;
+            this.addVoice({
+                key: entry.key,
+                name: entry.name,
+                lang: entry.lang,
+                modelUrl: url(".onnx"),
+                modelSha256: entry.model.sha256,
+                modelSize: entry.model.size,
+                configUrl: url(".onnx.json"),
+                configSha256: entry.config.sha256,
+                configSize: entry.config.size
+            });
+            this._catalogKeys.add(entry.key);
+        }
     }
 
     /* ---------- voices ---------- */
@@ -104,6 +158,10 @@ export class PiperProvider {
      * @param {string} voice.lang - BCP 47, e.g. "cs-CZ"
      * @param {string} voice.modelUrl - .onnx file
      * @param {string} voice.configUrl - .onnx.json file
+     * @param {string} [voice.modelSha256] - lower-case hex; the model is verified and cached when given
+     * @param {number} [voice.modelSize] - bytes
+     * @param {string} [voice.configSha256]
+     * @param {number} [voice.configSize]
      * @param {number} [voice.speakerId] - for multi-speaker models
      * @param {boolean} [voice.isDefault]
      * @param {boolean} [voice.preload]
@@ -117,14 +175,15 @@ export class PiperProvider {
                 throw new Error(`Piper voice '${voice.key}' is missing ${field}`);
         }
 
-        const modelUrl = absoluteUrl(voice.modelUrl);
-        const configUrl = absoluteUrl(voice.configUrl);
-        if (!this._options.allowCrossOrigin) {
+        const model = this._file(voice, "model");
+        const config = this._file(voice, "config");
+        const verified = !!(model.sha256 && config.sha256);
+        if (!verified && !this._options.allowCrossOrigin) {
             const origin = globalThis.location?.origin;
-            for (const url of [modelUrl, configUrl]) {
+            for (const { url } of [model, config]) {
                 if (origin && new URL(url).origin !== origin)
                     throw new Error(`Piper voice '${voice.key}': ${url} is not on this origin (${origin}). ` +
-                        "Voices must be served by the app itself.");
+                        "Voice files from another origin need modelSha256 and configSha256.");
             }
         }
 
@@ -132,15 +191,18 @@ export class PiperProvider {
             key: voice.key,
             name: voice.name,
             lang: voice.lang,
-            modelUrl,
-            configUrl,
-            modelId: `${modelUrl}|${configUrl}`,
+            model,
+            config,
+            // Same hashes = same files, whatever URL they come from.
+            modelId: verified ? `sha256:${model.sha256}|${config.sha256}` : `${model.url}|${config.url}`,
             speakerId: Number.isInteger(voice.speakerId) ? voice.speakerId : undefined,
             isDefault: !!voice.isDefault
         };
 
         const previous = this._voices.get(voice.key);
         this._voices.set(voice.key, descriptor);
+        // An own voice under a catalog key stays as given (addCatalogVoices marks its voices again).
+        this._catalogKeys.delete(voice.key);
         if (previous && previous.modelId !== descriptor.modelId) {
             this._dropLoad(voice.key, "replaced");
             this._unloadIfUnused(previous.modelId);
@@ -156,6 +218,7 @@ export class PiperProvider {
         if (!previous)
             return;
         this._voices.delete(key);
+        this._catalogKeys.delete(key);
         this._dropLoad(key, "removed");
         this._unloadIfUnused(previous.modelId);
         this.onvoiceschanged?.();
@@ -308,7 +371,7 @@ export class PiperProvider {
     /* ---------- internals ---------- */
 
     /**
-     * Voices sorted by key. Voice packages register in no fixed order, and the
+     * Voices sorted by key. Voices may be added in any order, and the
      * first voice of a language is the one a language picks, so the order must
      * not depend on who registered first (cs-CZ → Jirka before Kasandra).
      */
@@ -329,9 +392,30 @@ export class PiperProvider {
         return {
             key: descriptor.key,
             modelId: descriptor.modelId,
-            modelUrl: descriptor.modelUrl,
-            configUrl: descriptor.configUrl
+            model: { ...descriptor.model },
+            config: { ...descriptor.config }
         };
+    }
+
+    /** { url, sha256?, size? } of a voice's model or config, validated. */
+    _file(voice, kind) {
+        const url = absoluteUrl(voice[`${kind}Url`]);
+        if (!/^https?:$/.test(new URL(url).protocol))
+            throw new Error(`Piper voice '${voice.key}': ${kind}Url must be an http(s) URL`);
+        const file = { url };
+        const sha256 = voice[`${kind}Sha256`];
+        if (sha256 !== undefined) {
+            if (typeof sha256 !== "string" || !SHA256_PATTERN.test(sha256.toLowerCase()))
+                throw new Error(`Piper voice '${voice.key}': ${kind}Sha256 must be 64 hex digits`);
+            file.sha256 = sha256.toLowerCase();
+        }
+        const size = voice[`${kind}Size`];
+        if (size !== undefined) {
+            if (!Number.isSafeInteger(size) || size < 0)
+                throw new Error(`Piper voice '${voice.key}': ${kind}Size must be a whole number of bytes`);
+            file.size = size;
+        }
+        return file;
     }
 
     _dropLoad(key, reason) {
@@ -528,6 +612,26 @@ function engine() {
     return instance;
 }
 
+/** Register voices of the built-in catalog (all, or only the given keys). See PiperProvider.addCatalogVoices. */
+export function addPiperCatalogVoices(keys) {
+    engine().addCatalogVoices(keys);
+}
+
+/** The built-in catalog: [{ key, name, lang, license, path, model: { sha256, size }, config: { sha256, size } }]. */
+export function getPiperCatalog() {
+    return PIPER_VOICES;
+}
+
+/** Delete every downloaded voice file from the browser's cache. */
+export function clearPiperCache() {
+    return clearCache();
+}
+
+/** Delete cached voice files that belong to no catalog voice (e.g. after an update). Resolves to the number deleted. */
+export function prunePiperCache() {
+    return pruneCache(PIPER_VOICES.flatMap(v => [v.model.sha256, v.config.sha256]));
+}
+
 /** Add (or replace) a Piper voice. See PiperProvider.addVoice. */
 export function addPiperVoice(voice) {
     engine().addVoice(voice);
@@ -545,7 +649,7 @@ export function preloadPiperVoice(key) {
 
 /**
  * Configure the engine. Can be called at any time; see PiperProvider.configure.
- * @param {{maxLoadedModels?: number, allowCrossOrigin?: boolean}} options
+ * @param {{maxLoadedModels?: number, allowCrossOrigin?: boolean, voiceBaseUrl?: string}} options
  */
 export function configurePiper(options) {
     engine().configure(options);

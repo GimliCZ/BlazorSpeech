@@ -1,85 +1,56 @@
-# BlazorSpeech voice packages
+# BlazorSpeech voice catalog
 
-**[VOICES.md](VOICES.md) lists every packaged voice (57 voices in 39 languages)
-with its license, and the catalog voices left out and why.**
-
-## Layout
+The Piper voices BlazorSpeech offers, and the tools that maintain the list.
+No voice file is in this repository or in any NuGet package: the browser
+downloads a voice from the pinned revision of
+[rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) on
+Hugging Face the first time it is used, verifies it and keeps it in its cache.
 
 ```
 voices/
-  catalog.json               the list of voices (the only file to edit per voice)
-  VOICES.md                  generated: voices, licenses, what was left out
-  BlazorSpeech.Voices.sln    generated: every voice package + the library
-  Directory.Build.props      shared settings of all voice projects
-  Directory.Build.targets    shared build step: download the voice files
-  VOICE-LICENSE.md           license header of every package
-  tools/                     scaffold-voices.mjs, check-catalog.mjs, fetch-voice.mjs
-  packages/<id>/             generated, one per voice, all the same shape:
-    BlazorSpeech.Voice.<id>.csproj
-    wwwroot/BlazorSpeech.Voice.<id>.lib.module.js
+  catalog.json        the list: every voice considered, with license, path and hashes
+  VOICES.md           generated: table of voices and licenses
+  tools/
+    pin-voices.mjs    downloads and audits voices, writes path + SHA-256 + size
+    onnx-audit.mjs    static checks of an ONNX model (used by pin-voices)
+    scaffold-voices.mjs  writes the library's voice list and VOICES.md
+    check-catalog.mjs    license and compatibility checks against piper-voices
 ```
+The library's voice list is
+`BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary/piper/piper-voices.js`
+(generated; edit the catalog, not that file).
 
-Before this layout the voice projects lived in `voices/<id>/`. After a pull,
-such folders hold only downloaded voice files (ignored by git) and can be
-deleted; `scaffold-voices.mjs` warns about them.
+## Security
 
-Each folder in `packages/` builds one NuGet package, `BlazorSpeech.Voice.<id>`,
-that ships one [Piper](https://github.com/rhasspy/piper) voice for the Piper
-engine built into `BlazorSpeech`. A package contains:
+The SHA-256 values in `catalog.json` decide which bytes a browser will accept,
+so they are where trust is placed:
 
-- `wwwroot/voice/<key>.onnx`, `<key>.onnx.json`, `MODEL_CARD`: the voice, served
-  by the app at `_content/BlazorSpeech.Voice.<key>/voice/`;
-- `wwwroot/voice/voice.lock.json`: revision, size, MD5 and SHA-256 of each file;
-- `wwwroot/BlazorSpeech.Voice.<key>.lib.module.js`: a Blazor JS initializer
-  that registers the voice when Blazor starts;
-- `LICENSE.md`: `VOICE-LICENSE.md` followed by the voice's `MODEL_CARD`.
-
-Using a package needs nothing but the package reference; see "Offline voices
-(Piper)" in the [main README](../README.md).
-
-## Building
-
-The voice files are **not committed**. The first build of a voice project
-downloads them from the [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices)
-repository on Hugging Face and checks each file's size and MD5 against that
-repository's `voices.json`. This happens only at build time, on the build
-machine; the browser always loads the files from the app's own origin.
-
-Requirements: .NET 10 SDK, **Node.js 18+** on the PATH (plus npm, for the
-library's Piper runtime), and access to `huggingface.co` the first time.
-
-```sh
-dotnet build voices/BlazorSpeech.Voices.sln -c Release
-dotnet pack  voices/BlazorSpeech.Voices.sln -c Release -o artifacts
-```
-
-The library itself does not depend on any voice, so building
-`BlazorSpeechLibrary` alone downloads none. The example app references every
-voice, so building it (or `BlazorSpeech.sln`, or this solution) downloads every
-voice on the first build, a few GB.
-
-- Every build checks the files against `voice.lock.json` (offline; a file is
-  re-hashed only when its size or modification time changed) and downloads
-  again only when `PiperVoiceKey` or `PiperVoicesRevision` changes or a file
-  is missing or modified, so a broken voice can't be packed. Delete
-  `wwwroot/voice` to force a fresh download.
-- `PiperVoicesRevision` selects the piper-voices revision. The default is the
-  commit in `catalog.json` (the one whose MODEL_CARDs were reviewed), written
-  into `Directory.Build.props` by `scaffold-voices.mjs`. Voices do disappear
-  from `main` (e.g. at a speaker's request), so don't build packages from it.
-- `PIPER_VOICES_BASE_URL` replaces
-  `https://huggingface.co/rhasspy/piper-voices/resolve` (a mirror with the same
-  layout). Proxies from `HTTPS_PROXY`/`NO_PROXY` are used on Node 22.21+.
+- `pin-voices.mjs` is the only tool that writes them. It downloads each
+  `<key>.onnx` and `<key>.onnx.json` at the catalog's revision and stops on any
+  of: size or MD5 different from piper-voices' `voices.json`; for the model,
+  SHA-256 or size different from the Git LFS pointer Hugging Face reports;
+  a model that is not a well-formed ONNX file, uses operators outside the
+  standard ONNX domain, refers to external data or defines functions
+  (`onnx-audit.mjs`); a config the engine would refuse. `catalog.json` is
+  written only when every voice passed.
+- The revision is a full commit id, so the URLs always name the same files.
+  Voices do disappear from `main` (e.g. at a speaker's request), which is why
+  the catalog never follows a branch.
+- Review a diff of `catalog.json` that changes `path`, `model` or `config`
+  like a code change: it changes what users download.
+- In the browser (`piper/piper-store.js`): download without cookies or
+  referrer, hard size limit, SHA-256 before use, cache entries keyed by hash and
+  verified again on every read. See the main [README](../README.md#security-of-downloaded-voices).
 
 ## The catalog
 
-`catalog.json` is the one list of voices: every voice this repository
-considered, `"status": "include"` (a package is generated) or `"exclude"` with
-the reason. A voice inherits the terms of the model it was fine-tuned from, so
-voices built on lessac (Blizzard 2013 terms), ryan (CC BY-NC-SA) or
-Hi-Fi CAPTAIN (CC BY-NC-SA) are left out, as are voices whose MODEL_CARD gives
-no license ("see URL"). `"note"` marks what a MODEL_CARD leaves open (no base
-model named, synthetic data). Every included voice is in the example app.
+`catalog.json` lists every voice this repository considered,
+`"status": "include"` (offered) or `"exclude"` with the reason. A voice
+inherits the terms of the model it was fine-tuned from, so voices built on
+lessac (Blizzard 2013 terms), ryan (CC BY-NC-SA) or Hi-Fi CAPTAIN (CC BY-NC-SA)
+are left out, as are voices whose MODEL_CARD gives no license ("see URL").
+`"note"` marks what a MODEL_CARD leaves open (no base model named, synthetic
+data). `path`, `model` and `config` are written by `pin-voices.mjs`.
 
 ### Adding a voice
 
@@ -87,31 +58,31 @@ model named, synthetic data). Every included voice is in the example app.
    dataset and of the base model it was fine-tuned from.
 2. Add it to `catalog.json` (`key`, `name`, `license`, optional `gender`,
    `base`, `note`).
-3. `node voices/tools/scaffold-voices.mjs` writes its folder in `packages/` (`.csproj` and the
-   JS initializer), both solutions, `VOICES.md` and the
-   example app's references. Run it again after any
-   catalog change; it only writes what changed. A voice that is no longer
-   included is reported; `--prune` deletes its folder.
-4. `node voices/tools/check-catalog.mjs` (needs huggingface.co) checks the
-   catalog at its revision: every voice still exists, no included voice's
-   MODEL_CARD mentions lessac, ryan, Hi-Fi CAPTAIN, non-commercial terms or
-   "see URL", every included voice uses espeak phonemes (the only kind the
-   engine supports) with a language in the bundled espeak-ng data. It also
-   lists catalog voices nobody reviewed yet. It is a safety net, not a
-   license review.
-5. Build.
+3. `node voices/tools/check-catalog.mjs --only <key>` (needs huggingface.co):
+   the voice still exists, its MODEL_CARD mentions no lessac, ryan,
+   Hi-Fi CAPTAIN, non-commercial terms or "see URL", it uses espeak phonemes
+   (the only kind the engine supports) with a language in the bundled
+   espeak-ng data. A safety net, not a license review.
+4. `node voices/tools/pin-voices.mjs --only <key>` (needs huggingface.co)
+   downloads, checks and pins the files.
+5. `node voices/tools/scaffold-voices.mjs` writes the library's voice list and
+   `VOICES.md`. It refuses a voice that is not pinned. Run it after any
+   catalog change; it only writes what changed.
 
-Generated files say so in a comment: edit the catalog, not them. Keys with
-diacritics get an ASCII folder and package id (`pt_PT-tugão-medium` is
-`BlazorSpeech.Voice.pt_PT-tugao-medium`); the files keep the real key.
+To move to a newer piper-voices revision, change `revision`, run
+`check-catalog.mjs`, then `pin-voices.mjs` for all voices, and review the diff.
+Browsers keep old files in their cache until `prunePiperCache()` (JS) or
+`ClearCacheAsync()` (C#) removes them.
 
-The JS initializer must be named exactly `<PackageId>.lib.module.js`, otherwise
-Blazor does not run it.
+`PIPER_VOICES_BASE_URL` replaces `https://huggingface.co/rhasspy/piper-voices/resolve`
+for the tools (a mirror with the same layout, or a local server in tests).
+Proxies from `HTTPS_PROXY`/`NO_PROXY` are used on Node 22.21+ with
+`NODE_USE_ENV_PROXY=1`.
 
 ## Tests
 
-`node tests/js/voice-catalog.test.mjs` runs both catalog tools on a temporary
-repository (check-catalog against a local fake of piper-voices).
-`node tests/js/fetch-voice.test.mjs` runs the fetch script against a local fake
-of the piper-voices repository (no network): download, offline reuse,
-re-download of a deleted or modified file, MD5 mismatch, bad arguments.
+`node tests/js/voice-catalog.test.mjs` runs scaffold-voices and check-catalog
+on a temporary repository (check-catalog against a local fake of
+piper-voices). `node tests/js/piper-store.test.mjs` covers the browser side
+(verification, size limits, cache tampering) and runs `pin-voices.mjs` and
+`onnx-audit.mjs` against a fake piper-voices with tampered and hostile files.

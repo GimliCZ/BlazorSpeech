@@ -1,11 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
     <!--
-      The example app: the library (with its Piper engine) and every voice
-      package of voices/catalog.json straight from this repository. It also holds the automatic test
-      for OBS, Chrome, Edge and Firefox (/obs). See README.md.
-      The first build downloads the voices (a few GB; Node.js + huggingface.co) and the
-      Piper runtime (npm); later builds work offline.
+      The example app: the library (with its Piper engine and voice catalog)
+      straight from this repository. It also holds the automatic test for OBS,
+      Chrome, Edge and Firefox (/obs). See README.md. The first build copies the
+      Piper runtime from npm; voices are downloaded by the browser when used.
     -->
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
@@ -19,69 +18,6 @@
     <ItemGroup>
         <ProjectReference Include="..\BlazorSpeechLibrary\BlazorSpeechLibrary.csproj" />
     </ItemGroup>
-
-    <!-- voices:begin (generated from voices/catalog.json by voices/tools/scaffold-voices.mjs) -->
-    <!-- Every voice of the catalog (the first build downloads a few GB). -->
-    <ItemGroup>
-        <ProjectReference Include="..\voices\packages\af_ZA-google-medium\BlazorSpeech.Voice.af_ZA-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\bg_BG-dimitar-medium\BlazorSpeech.Voice.bg_BG-dimitar-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\bn_BD-google-medium\BlazorSpeech.Voice.bn_BD-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\ca_ES-upc_ona-medium\BlazorSpeech.Voice.ca_ES-upc_ona-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\cs_CZ-jirka-medium\BlazorSpeech.Voice.cs_CZ-jirka-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\cs_CZ-kasandra-medium\BlazorSpeech.Voice.cs_CZ-kasandra-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\de_DE-thorsten-medium\BlazorSpeech.Voice.de_DE-thorsten-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\el_GR-rapunzelina-medium\BlazorSpeech.Voice.el_GR-rapunzelina-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_GB-alba-medium\BlazorSpeech.Voice.en_GB-alba-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_GB-cori-high\BlazorSpeech.Voice.en_GB-cori-high.csproj" />
-        <ProjectReference Include="..\voices\packages\en_GB-northern_english_male-medium\BlazorSpeech.Voice.en_GB-northern_english_male-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-bryce-medium\BlazorSpeech.Voice.en_US-bryce-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-hifi_tts_92-medium\BlazorSpeech.Voice.en_US-hifi_tts_92-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-joe-medium\BlazorSpeech.Voice.en_US-joe-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-john-medium\BlazorSpeech.Voice.en_US-john-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-kristin-medium\BlazorSpeech.Voice.en_US-kristin-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-ljspeech-medium\BlazorSpeech.Voice.en_US-ljspeech-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-mike-medium\BlazorSpeech.Voice.en_US-mike-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-norman-medium\BlazorSpeech.Voice.en_US-norman-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\es_ES-davefx-medium\BlazorSpeech.Voice.es_ES-davefx-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\es_ES-sharvard-medium\BlazorSpeech.Voice.es_ES-sharvard-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\es_MX-ald-medium\BlazorSpeech.Voice.es_MX-ald-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\es_MX-claude-high\BlazorSpeech.Voice.es_MX-claude-high.csproj" />
-        <ProjectReference Include="..\voices\packages\et_EE-news-medium\BlazorSpeech.Voice.et_EE-news-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\eu_ES-antton-medium\BlazorSpeech.Voice.eu_ES-antton-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\eu_ES-maider-medium\BlazorSpeech.Voice.eu_ES-maider-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\fa_IR-amir-medium\BlazorSpeech.Voice.fa_IR-amir-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\fi_FI-harri-medium\BlazorSpeech.Voice.fi_FI-harri-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\fr_FR-siwis-medium\BlazorSpeech.Voice.fr_FR-siwis-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\gu_IN-google-medium\BlazorSpeech.Voice.gu_IN-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\hu_HU-anna-medium\BlazorSpeech.Voice.hu_HU-anna-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\hy_AM-gor-medium\BlazorSpeech.Voice.hy_AM-gor-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\it_IT-serena-medium\BlazorSpeech.Voice.it_IT-serena-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\kk_KZ-issai-high\BlazorSpeech.Voice.kk_KZ-issai-high.csproj" />
-        <ProjectReference Include="..\voices\packages\kn_IN-google-medium\BlazorSpeech.Voice.kn_IN-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\lv_LV-aivars-medium\BlazorSpeech.Voice.lv_LV-aivars-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\ml_IN-google-medium\BlazorSpeech.Voice.ml_IN-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\mr_IN-google-medium\BlazorSpeech.Voice.mr_IN-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\nl_BE-rdh-medium\BlazorSpeech.Voice.nl_BE-rdh-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\no_NO-nvcc-medium\BlazorSpeech.Voice.no_NO-nvcc-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\pl_PL-gosia-medium\BlazorSpeech.Voice.pl_PL-gosia-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\pt_BR-cadu-medium\BlazorSpeech.Voice.pt_BR-cadu-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\pt_BR-faber-medium\BlazorSpeech.Voice.pt_BR-faber-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\pt_PT-tugao-medium\BlazorSpeech.Voice.pt_PT-tugao-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\ro_RO-mihai-medium\BlazorSpeech.Voice.ro_RO-mihai-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\ru_RU-dmitri-medium\BlazorSpeech.Voice.ru_RU-dmitri-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\si_LK-google-medium\BlazorSpeech.Voice.si_LK-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\sk_SK-lili-medium\BlazorSpeech.Voice.sk_SK-lili-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\sl_SI-artur-medium\BlazorSpeech.Voice.sl_SI-artur-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\sq_AL-edon-medium\BlazorSpeech.Voice.sq_AL-edon-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\sv_SE-alma-medium\BlazorSpeech.Voice.sv_SE-alma-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\sv_SE-nst-medium\BlazorSpeech.Voice.sv_SE-nst-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\ta_IN-google-medium\BlazorSpeech.Voice.ta_IN-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\te_IN-google-medium\BlazorSpeech.Voice.te_IN-google-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\uk_UA-ukrainian_tts-medium\BlazorSpeech.Voice.uk_UA-ukrainian_tts-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\uz_UZ-cv30fd02-medium\BlazorSpeech.Voice.uz_UZ-cv30fd02-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\vi_VN-vais1000-medium\BlazorSpeech.Voice.vi_VN-vais1000-medium.csproj" />
-    </ItemGroup>
-    <!-- voices:end -->
 
     <ItemGroup>
         <!-- Result files of the OBS test (/obs) from local runs -->

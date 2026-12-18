@@ -2,8 +2,9 @@
 //
 // Phonemization: espeak-ng compiled to WASM (piper_phonemize).
 // Inference:     ONNX Runtime Web, WASM backend.
-// Every file is loaded from this worker's own folder or from the voice URLs the
-// page passes in; nothing is fetched from the internet.
+// The runtime is loaded from this worker's own folder. Voice files come from the
+// URLs the page passes in (by default the pinned piper-voices revision on
+// Hugging Face) and are verified by SHA-256 before use; see piper-store.js.
 //
 // Protocol (main → worker):
 //   { type: "configure", maxLoadedModels }
@@ -13,12 +14,14 @@
 //                                              → { type: "chunk", jobId, samples, sampleRate }* then
 //                                                { type: "done", jobId } | { type: "error", jobId, message }
 //   { type: "cancel", jobId }
-// voice = { key, modelId, modelUrl, configUrl } (absolute URLs; modelId identifies the model files)
+// voice = { key, modelId, model: { url, sha256?, size? }, config: { url, sha256?, size? } }
+//         (absolute URLs; modelId identifies the model files)
 // The worker also posts { type: "unloaded", modelId } when it evicts a model.
 
 import * as ort from "./vendor/ort/ort.wasm.bundle.min.mjs";
 import createPiperPhonemize from "./vendor/phonemize/piper_phonemize.mjs";
 import { splitText } from "./piper-text.js";
+import { loadFile, parseVoiceConfig } from "./piper-store.js";
 
 const vendorUrl = path => new URL(`./vendor/${path}`, import.meta.url).href;
 
@@ -162,23 +165,20 @@ function disposeIfUnused(entry) {
     entry.promise.then(m => m.session.release?.()).catch(() => {});
 }
 
-async function loadModel({ key, modelUrl, configUrl }) {
-    const [configResponse, modelResponse] = await Promise.all([fetch(configUrl), fetch(modelUrl)]);
-    if (!configResponse.ok)
-        throw new Error(`Voice '${key}': config ${configUrl} returned HTTP ${configResponse.status}`);
-    if (!modelResponse.ok)
-        throw new Error(`Voice '${key}': model ${modelUrl} returned HTTP ${modelResponse.status}`);
-
-    const config = await configResponse.json();
-    if (config.phoneme_type && config.phoneme_type !== "espeak")
-        throw new Error(`Voice '${key}': phoneme_type '${config.phoneme_type}' is not supported (espeak only)`);
-
-    const model = new Uint8Array(await modelResponse.arrayBuffer());
-    const session = await ort.InferenceSession.create(model, {
+async function loadModel({ key, model, config }) {
+    // Hash-verified (and cached) when the voice carries SHA-256 values; see piper-store.js.
+    const [configBytes, modelBytes] = await Promise.all([
+        loadFile(config, { kind: "config" }),
+        loadFile(model, { kind: "model" })
+    ]).catch(err => {
+        throw new Error(`Voice '${key}': ${describe(err)}`);
+    });
+    const parsed = parseVoiceConfig(configBytes, config.url);
+    const session = await ort.InferenceSession.create(modelBytes, {
         executionProviders: ["wasm"],
         graphOptimizationLevel: "all"
     });
-    return { session, config };
+    return { session, config: parsed };
 }
 
 /* ---------- phonemizer ---------- */
