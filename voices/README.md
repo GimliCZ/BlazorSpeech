@@ -54,11 +54,9 @@ dotnet pack  voices/BlazorSpeech.Voices.sln -c Release -o artifacts
 ```
 
 The library itself does not depend on any voice, so building
-`BlazorSpeechLibrary` alone downloads none. The example app references four
-voices (Czech and English), so building it (or the whole `BlazorSpeech.sln`)
-downloads about 250 MB of voices on the first build; with
-`-p:ExampleVoices=all` it references every voice. Building this solution
-downloads every voice, a few GB.
+`BlazorSpeechLibrary` alone downloads none. The example app references every
+voice, so building it (or `BlazorSpeech.sln`, or this solution) downloads every
+voice on the first build, a few GB.
 
 - Every build checks the files against `voice.lock.json` (offline; a file is
   re-hashed only when its size or modification time changed) and downloads
@@ -81,18 +79,17 @@ the reason. A voice inherits the terms of the model it was fine-tuned from, so
 voices built on lessac (Blizzard 2013 terms), ryan (CC BY-NC-SA) or
 Hi-Fi CAPTAIN (CC BY-NC-SA) are left out, as are voices whose MODEL_CARD gives
 no license ("see URL"). `"note"` marks what a MODEL_CARD leaves open (no base
-model named, synthetic data). `"example": true` puts a voice in the example
-app.
+model named, synthetic data). Every included voice is in the example app.
 
 ### Adding a voice
 
 1. Read the voice's `MODEL_CARD` in piper-voices and check the license of the
    dataset and of the base model it was fine-tuned from.
 2. Add it to `catalog.json` (`key`, `name`, `license`, optional `gender`,
-   `base`, `note`, `example`).
+   `base`, `note`).
 3. `node voices/tools/scaffold-voices.mjs` writes its folder in `packages/` (`.csproj` and the
-   JS initializer), the solution, `VOICES.md` and, for example voices, the
-   example app's references and `BlazorSpeech.sln`. Run it again after any
+   JS initializer), both solutions, `VOICES.md` and the
+   example app's references. Run it again after any
    catalog change; it only writes what changed. A voice that is no longer
    included is reported; `--prune` deletes its folder.
 4. `node voices/tools/check-catalog.mjs` (needs huggingface.co) checks the

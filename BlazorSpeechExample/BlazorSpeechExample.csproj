@@ -21,15 +21,8 @@
     </ItemGroup>
 
     <!-- voices:begin (generated from voices/catalog.json by voices/tools/scaffold-voices.mjs) -->
-    <!-- Default: the voices marked "example": true. -->
-    <ItemGroup Condition="'$(ExampleVoices)' != 'all'">
-        <ProjectReference Include="..\voices\packages\cs_CZ-jirka-medium\BlazorSpeech.Voice.cs_CZ-jirka-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\cs_CZ-kasandra-medium\BlazorSpeech.Voice.cs_CZ-kasandra-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-ljspeech-medium\BlazorSpeech.Voice.en_US-ljspeech-medium.csproj" />
-        <ProjectReference Include="..\voices\packages\en_US-norman-medium\BlazorSpeech.Voice.en_US-norman-medium.csproj" />
-    </ItemGroup>
-    <!-- dotnet run -p:ExampleVoices=all: every voice in the catalog (downloads a few GB on the first build). -->
-    <ItemGroup Condition="'$(ExampleVoices)' == 'all'">
+    <!-- Every voice of the catalog (the first build downloads a few GB). -->
+    <ItemGroup>
         <ProjectReference Include="..\voices\packages\af_ZA-google-medium\BlazorSpeech.Voice.af_ZA-google-medium.csproj" />
         <ProjectReference Include="..\voices\packages\bg_BG-dimitar-medium\BlazorSpeech.Voice.bg_BG-dimitar-medium.csproj" />
         <ProjectReference Include="..\voices\packages\bn_BD-google-medium\BlazorSpeech.Voice.bn_BD-google-medium.csproj" />

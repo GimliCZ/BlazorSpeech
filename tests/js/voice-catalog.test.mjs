@@ -35,7 +35,7 @@ function makeRepo(voices, revision = REV) {
     return root;
 }
 
-const cs = { key: "cs_CZ-jirka-medium", name: "Jirka", status: "include", example: true, license: "CC0", base: "hifi_tts_92" };
+const cs = { key: "cs_CZ-jirka-medium", name: "Jirka", status: "include", license: "CC0", base: "hifi_tts_92" };
 const en = { key: "en_US-norman-medium", name: "Norman", status: "include", license: "Public domain" };
 const bad = { key: "en_US-ryan-high", status: "exclude", reason: "NC" };
 const pt = { key: "pt_PT-tugão-medium", name: "Tugão", status: "include", license: "CC0" };
@@ -59,12 +59,10 @@ const nb = { key: "no_NO-nvcc-medium", name: "NVCC", status: "include", license:
     const sln = readFileSync(join(root, "voices", "BlazorSpeech.Voices.sln"), "utf8");
     assert.ok(sln.includes(`"BlazorSpeech.Voice.${cs.key}"`) && sln.includes(`"BlazorSpeech.Voice.${en.key}"`) && sln.includes('"BlazorSpeechLibrary"'));
     const example = readFileSync(join(root, "BlazorSpeechExample", "BlazorSpeechExample.csproj"), "utf8");
-    const [byDefault, all] = example.split("ExampleVoices)' == 'all'");
-    assert.ok(byDefault.includes(cs.key) && !byDefault.includes(en.key), "by default only example voices in the example app");
-    assert.ok(all.includes(cs.key) && all.includes(en.key) && !all.includes(bad.key), "-p:ExampleVoices=all: every included voice");
-    assert.ok(byDefault.includes("voices\\packages\\cs_CZ-jirka-medium\\"), "projects live in voices/packages");
+    assert.ok(example.includes(cs.key) && example.includes(en.key) && !example.includes(bad.key), "every included voice in the example app");
+    assert.ok(example.includes("voices\\packages\\cs_CZ-jirka-medium\\"), "projects live in voices/packages");
     const mainSln = () => execFileSync("dotnet", ["sln", join(root, "BlazorSpeech.sln"), "list"], { encoding: "utf8" });
-    assert.ok(mainSln().includes(cs.key) && !mainSln().includes(en.key), "example voices in BlazorSpeech.sln (NU1105 in Rider otherwise)");
+    assert.ok(mainSln().includes(cs.key) && mainSln().includes(en.key) && !mainSln().includes(bad.key), "every voice in BlazorSpeech.sln (NU1105 in Rider otherwise)");
     assert.match(readFileSync(join(root, "voices", "Directory.Build.props"), "utf8"), new RegExp(`>${REV}<`));
     const md = readFileSync(join(root, "voices", "VOICES.md"), "utf8");
     assert.match(md, /Packaged voices \(4\)/);
@@ -88,14 +86,14 @@ const nb = { key: "no_NO-nvcc-medium", name: "NVCC", status: "include", license:
     rmSync(join(root, "voices", "de_DE-old-medium"), { recursive: true, force: true });
 
     // A voice dropped from the catalog: warned, then deleted with --prune.
-    writeFileSync(join(root, "voices", "catalog.json"), JSON.stringify({ revision: REV, voices: [{ ...cs, example: false }] }));
+    writeFileSync(join(root, "voices", "catalog.json"), JSON.stringify({ revision: REV, voices: [cs] }));
     r = await run("scaffold-voices.mjs", ["--root", root]);
     assert.match(r.out, /en_US-norman-medium is not included/);
     assert.ok(existsSync(join(root, "voices", "packages", en.key)));
     r = await run("scaffold-voices.mjs", ["--root", root, "--prune"]);
     assert.ok(!existsSync(join(root, "voices", "packages", en.key)), "pruned");
     assert.ok(!readFileSync(join(root, "voices", "BlazorSpeech.Voices.sln"), "utf8").includes(en.key));
-    assert.ok(!mainSln().includes(cs.key), "a voice no longer in the example leaves BlazorSpeech.sln");
+    assert.ok(!mainSln().includes(en.key) && mainSln().includes(cs.key), "a voice no longer in the catalog leaves BlazorSpeech.sln");
     rmSync(root, { recursive: true, force: true });
 }
 
@@ -104,7 +102,6 @@ for (const [voices, revision, why] of [
     [[{ ...cs, name: undefined }], REV, /needs "name"/],
     [[{ ...cs, name: 'Ji"rka' }], REV, /must not contain/],
     [[{ ...bad, reason: "" }], REV, /needs "reason"/],
-    [[{ ...bad, example: true }], REV, /can't be in the example/],
     [[cs, cs], REV, /listed twice/],
     [[cs, { ...en, name: "Jirka" }], REV, /already used by cs_CZ-jirka-medium/],
     [[{ ...cs, base: "lessac" }], REV, /unknown base "lessac"/],

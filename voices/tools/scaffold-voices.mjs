@@ -11,9 +11,8 @@
 //   voices/VOICES.md                        table of voices and licenses
 //   voices/Directory.Build.props            default PiperVoicesRevision = "revision"
 //   BlazorSpeechExample/BlazorSpeechExample.csproj, between the
-//   "voices:begin" / "voices:end" markers: the voices marked "example": true,
-//   or every voice when built with -p:ExampleVoices=all
-//   BlazorSpeech.sln: the "example": true voices, in the "voices" folder (with
+//   "voices:begin" / "voices:end" markers: every voice
+//   BlazorSpeech.sln: every voice, in the "voices" folder (with
 //   `dotnet sln`; Rider and Visual Studio restore only projects in the
 //   solution, so a referenced project missing there fails with NU1105)
 // A folder of a voice that is no longer included is reported; --prune
@@ -89,9 +88,9 @@ for (const voice of included) {
 }
 write(join(voicesDir, "BlazorSpeech.Voices.sln"), solution(included));
 write(join(voicesDir, "VOICES.md"), voicesMd(entries, catalog.revision));
-updateExample(included.filter(v => v.example), included);
+updateExample(included);
 updateRevision(catalog.revision);
-updateMainSolution(included.filter(v => v.example));
+updateMainSolution(included);
 
 // Folders of voices that are no longer included.
 const keep = new Set(included.map(v => v.id));
@@ -146,8 +145,6 @@ function validate(data) {
         } else if (v.status === "exclude") {
             if (typeof v.reason !== "string" || !v.reason.trim())
                 fail(`${v.key}: an excluded voice needs "reason"`);
-            if (v.example)
-                fail(`${v.key}: an excluded voice can't be in the example`);
         } else {
             fail(`${v.key}: "status" must be "include" or "exclude"`);
         }
@@ -300,7 +297,7 @@ ${excluded.join("\n")}
 `;
 }
 
-function updateExample(exampleVoices, allVoices) {
+function updateExample(voices) {
     const path = join(root, "BlazorSpeechExample", "BlazorSpeechExample.csproj");
     const text = readFileSync(path, "utf8");
     const pattern = /( *)<!-- voices:begin[^>]*-->\r?\n[\s\S]*?<!-- voices:end -->/;
@@ -308,13 +305,11 @@ function updateExample(exampleVoices, allVoices) {
     if (!match)
         fail(`${path}: no <!-- voices:begin --> ... <!-- voices:end --> markers`);
     const indent = match[1];
-    const refs = list => list.map(v => `${indent}    <ProjectReference Include="..\\voices\\packages\\${v.id}\\BlazorSpeech.Voice.${v.id}.csproj" />`);
+    const refs = voices.map(v => `${indent}    <ProjectReference Include="..\\voices\\packages\\${v.id}\\BlazorSpeech.Voice.${v.id}.csproj" />`);
     const block = [
         `${indent}<!-- voices:begin (generated from voices/catalog.json by voices/tools/scaffold-voices.mjs) -->`,
-        `${indent}<!-- Default: the voices marked "example": true. -->`,
-        `${indent}<ItemGroup Condition="'$(ExampleVoices)' != 'all'">`, ...refs(exampleVoices), `${indent}</ItemGroup>`,
-        `${indent}<!-- dotnet run -p:ExampleVoices=all: every voice in the catalog (downloads a few GB on the first build). -->`,
-        `${indent}<ItemGroup Condition="'$(ExampleVoices)' == 'all'">`, ...refs(allVoices), `${indent}</ItemGroup>`,
+        `${indent}<!-- Every voice of the catalog (the first build downloads a few GB). -->`,
+        `${indent}<ItemGroup>`, ...refs, `${indent}</ItemGroup>`,
         `${indent}<!-- voices:end -->`].join("\n");
     write(path, text.replace(pattern, block));
 }
