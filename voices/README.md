@@ -19,6 +19,10 @@ voices/
     wwwroot/BlazorSpeech.Voice.<id>.lib.module.js
 ```
 
+Before this layout the voice projects lived in `voices/<id>/`. After a pull,
+such folders hold only downloaded voice files (ignored by git) and can be
+deleted; `scaffold-voices.mjs` warns about them.
+
 Each folder in `packages/` builds one NuGet package, `BlazorSpeech.Voice.<id>`,
 that ships one [Piper](https://github.com/rhasspy/piper) voice for the Piper
 engine built into `BlazorSpeech`. A package contains:

@@ -108,6 +108,11 @@ for (const dir of existsSync(packagesDir) ? readdirSync(packagesDir, { withFileT
         console.warn(`scaffold-voices: warning: voices/packages/${dir.name} is not included in catalog.json (run with --prune to delete it)`);
     }
 }
+// The layout before voices/packages: voices/<id>/ with a voice project in it.
+for (const dir of readdirSync(voicesDir, { withFileTypes: true })) {
+    if (dir.isDirectory() && ID_PATTERN.test(dir.name) && existsSync(join(voicesDir, dir.name, `BlazorSpeech.Voice.${dir.name}.csproj`)))
+        console.warn(`scaffold-voices: warning: voices/${dir.name} is the old layout (voice projects live in voices/packages now): move or delete it`);
+}
 console.log(`scaffold-voices: ${included.length} voices, ${changed} file(s) changed`);
 
 /* ---------- catalog ---------- */
@@ -336,10 +341,14 @@ function updateMainSolution(voices) {
         }
     };
     const pattern = /^voices[\\/]packages[\\/]([^\\/]+)[\\/]BlazorSpeech\.Voice\.\1\.csproj$/;
-    const listed = dotnet("list").split(/\r?\n/).map(l => l.trim()).map(l => pattern.exec(l)).filter(Boolean);
+    // voices/<id>/ is the layout before voices/packages: such entries are always stale.
+    const oldLayout = /^voices[\\/]([^\\/]+)[\\/]BlazorSpeech\.Voice\.\1\.csproj$/;
+    const lines = dotnet("list").split(/\r?\n/).map(l => l.trim());
+    const listed = lines.map(l => pattern.exec(l)).filter(Boolean);
     const present = new Map(listed.map(m => [m[1], m[0]]));
     const wanted = new Set(voices.map(v => v.id));
-    const stale = [...present].filter(([key]) => !wanted.has(key)).map(([, path]) => path);
+    const stale = [...present].filter(([key]) => !wanted.has(key)).map(([, path]) => path)
+        .concat(lines.filter(l => oldLayout.test(l)));
     const missing = voices.filter(v => !present.has(v.id))
         .map(v => join("voices", "packages", v.id, `BlazorSpeech.Voice.${v.id}.csproj`));
     if (stale.length) {

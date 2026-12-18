@@ -265,8 +265,12 @@ __pycache__/
 BlazorSpeechLibrary/node_modules/
 BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary/piper/vendor/
 
-# BlazorSpeech.Voice.* packages: voice files downloaded at build time
-voices/packages/*/wwwroot/voice/
+# BlazorSpeech.Voice.* packages: voice/packages holds the generated voice
+# projects (not NuGet's packages folder, ignored above), but not the voice
+# files they download at build time. voices/<id>/ is the layout before
+# voices/packages: its downloaded files must not show up after a pull either.
+!voices/packages/*
+voices/**/wwwroot/voice/
 
 # Example app: OBS test results from local runs
 BlazorSpeechExample/obs-test-results/

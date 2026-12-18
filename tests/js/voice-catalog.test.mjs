@@ -78,6 +78,15 @@ const nb = { key: "no_NO-nvcc-medium", name: "NVCC", status: "include", license:
     r = await run("scaffold-voices.mjs", ["--root", root]);
     assert.match(r.out, /0 file\(s\) changed/, "second run changes nothing");
 
+    // an entry and a folder from the layout before voices/packages
+    mkdirSync(join(root, "voices", "de_DE-old-medium"));
+    writeFileSync(join(root, "voices", "de_DE-old-medium", "BlazorSpeech.Voice.de_DE-old-medium.csproj"), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>');
+    execFileSync("dotnet", ["sln", join(root, "BlazorSpeech.sln"), "add", join(root, "voices", "de_DE-old-medium", "BlazorSpeech.Voice.de_DE-old-medium.csproj")], { stdio: "ignore" });
+    r = await run("scaffold-voices.mjs", ["--root", root]);
+    assert.match(r.out, /voices\/de_DE-old-medium is the old layout/);
+    assert.ok(!mainSln().includes("de_DE-old-medium"), "old-layout entry removed from BlazorSpeech.sln");
+    rmSync(join(root, "voices", "de_DE-old-medium"), { recursive: true, force: true });
+
     // A voice dropped from the catalog: warned, then deleted with --prune.
     writeFileSync(join(root, "voices", "catalog.json"), JSON.stringify({ revision: REV, voices: [{ ...cs, example: false }] }));
     r = await run("scaffold-voices.mjs", ["--root", root]);
