@@ -4,8 +4,8 @@
     <PropertyGroup>
         <PiperVoiceKey>ta_IN-google-medium</PiperVoiceKey>
         <Version>1.0.0-preview.1</Version>
-        <Title>BlazorSpeech voice: Tamil (India), Google (Piper, medium)</Title>
-        <Description>Offline Tamil (India) voice Google (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY-SA 4.0 (OpenSLR 65); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
+        <Title>BlazorSpeech voice: Tamil (India), Google Tamil (Piper, medium)</Title>
+        <Description>Offline Tamil (India) voice Google Tamil (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY-SA 4.0 (OpenSLR 65); fine-tuned from hifi_tts_92 (CC BY 4.0, Hi-Fi TTS); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
     </PropertyGroup>
 
 </Project>

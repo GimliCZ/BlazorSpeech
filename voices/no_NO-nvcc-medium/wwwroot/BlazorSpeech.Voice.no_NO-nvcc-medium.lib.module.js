@@ -13,7 +13,7 @@ export function register() {
     addPiperVoice({
         key: "no_NO-nvcc-medium",
         name: "NVCC (Piper)",
-        lang: "no-NO",
+        lang: "nb-NO",
         modelUrl: new URL("no_NO-nvcc-medium.onnx", files).href,
         configUrl: new URL("no_NO-nvcc-medium.onnx.json", files).href
     });

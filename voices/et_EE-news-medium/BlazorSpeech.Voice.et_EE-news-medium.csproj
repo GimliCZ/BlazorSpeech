@@ -5,7 +5,7 @@
         <PiperVoiceKey>et_EE-news-medium</PiperVoiceKey>
         <Version>1.0.0-preview.1</Version>
         <Title>BlazorSpeech voice: Estonian (Estonia), News (Piper, medium)</Title>
-        <Description>Offline Estonian (Estonia) voice News (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY (Estonian news sentences corpus); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
+        <Description>Offline Estonian (Estonia) voice News (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY (Estonian news sentences corpus); fine-tuned from hifi_tts_92 (CC BY 4.0, Hi-Fi TTS); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
     </PropertyGroup>
 
 </Project>

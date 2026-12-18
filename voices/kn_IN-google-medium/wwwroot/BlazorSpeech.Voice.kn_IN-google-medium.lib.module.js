@@ -12,7 +12,7 @@ export function register() {
     registered = true;
     addPiperVoice({
         key: "kn_IN-google-medium",
-        name: "Google (Piper)",
+        name: "Google Kannada (Piper)",
         lang: "kn-IN",
         modelUrl: new URL("kn_IN-google-medium.onnx", files).href,
         configUrl: new URL("kn_IN-google-medium.onnx.json", files).href

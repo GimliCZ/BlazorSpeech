@@ -5,7 +5,7 @@
         <PiperVoiceKey>de_DE-thorsten-medium</PiperVoiceKey>
         <Version>1.0.0-preview.1</Version>
         <Title>BlazorSpeech voice: German (Germany), Thorsten (Piper, medium)</Title>
-        <Description>Offline German (Germany) voice Thorsten (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC0 (Thorsten-Voice); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
+        <Description>Offline German (Germany) voice Thorsten (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC0 (Thorsten-Voice); fine-tuned from rdh (CC0); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
     </PropertyGroup>
 
 </Project>

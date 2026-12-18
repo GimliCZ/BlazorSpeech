@@ -12,7 +12,7 @@ export function register() {
     registered = true;
     addPiperVoice({
         key: "ml_IN-google-medium",
-        name: "Google (Piper)",
+        name: "Google Malayalam (Piper)",
         lang: "ml-IN",
         modelUrl: new URL("ml_IN-google-medium.onnx", files).href,
         configUrl: new URL("ml_IN-google-medium.onnx.json", files).href

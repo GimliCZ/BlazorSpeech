@@ -12,7 +12,7 @@ export function register() {
     registered = true;
     addPiperVoice({
         key: "te_IN-google-medium",
-        name: "Google (Piper)",
+        name: "Google Telugu (Piper)",
         lang: "te-IN",
         modelUrl: new URL("te_IN-google-medium.onnx", files).href,
         configUrl: new URL("te_IN-google-medium.onnx.json", files).href

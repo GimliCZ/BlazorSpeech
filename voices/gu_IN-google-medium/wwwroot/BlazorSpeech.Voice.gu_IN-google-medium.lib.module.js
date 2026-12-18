@@ -12,7 +12,7 @@ export function register() {
     registered = true;
     addPiperVoice({
         key: "gu_IN-google-medium",
-        name: "Google (Piper)",
+        name: "Google Gujarati (Piper)",
         lang: "gu-IN",
         modelUrl: new URL("gu_IN-google-medium.onnx", files).href,
         configUrl: new URL("gu_IN-google-medium.onnx.json", files).href

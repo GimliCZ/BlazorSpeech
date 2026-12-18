@@ -12,7 +12,7 @@ export function register() {
     registered = true;
     addPiperVoice({
         key: "af_ZA-google-medium",
-        name: "Google (Piper)",
+        name: "Google Afrikaans (Piper)",
         lang: "af-ZA",
         modelUrl: new URL("af_ZA-google-medium.onnx", files).href,
         configUrl: new URL("af_ZA-google-medium.onnx.json", files).href

@@ -4,8 +4,8 @@
     <PropertyGroup>
         <PiperVoiceKey>af_ZA-google-medium</PiperVoiceKey>
         <Version>1.0.0-preview.1</Version>
-        <Title>BlazorSpeech voice: Afrikaans (South Africa), Google (Piper, medium)</Title>
-        <Description>Offline Afrikaans (South Africa) voice Google (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY-SA 4.0 (OpenSLR 32); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
+        <Title>BlazorSpeech voice: Afrikaans (South Africa), Google Afrikaans (Piper, medium)</Title>
+        <Description>Offline Afrikaans (South Africa) voice Google Afrikaans (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY-SA 4.0 (OpenSLR 32); fine-tuned from hifi_tts_92 (CC BY 4.0, Hi-Fi TTS); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
     </PropertyGroup>
 
 </Project>

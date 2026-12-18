@@ -30,7 +30,8 @@ import { registerProvider } from "../cleanspeech.min.js";
 
 const ENGINE_ID = "piper";
 const INSTANCE_KEY = Symbol.for("BlazorSpeech.piper");
-const KEY_PATTERN = /^[A-Za-z0-9_.\-]+$/;
+// Letters of any script: piper-voices has keys like pt_PT-tugão-medium.
+const KEY_PATTERN = /^[\p{L}\p{N}_.\-]+$/u;
 
 /** How long a blocked (autoplay policy) AudioContext may stay suspended before the utterance fails. */
 const AUTOPLAY_TIMEOUT_MS = 1500;

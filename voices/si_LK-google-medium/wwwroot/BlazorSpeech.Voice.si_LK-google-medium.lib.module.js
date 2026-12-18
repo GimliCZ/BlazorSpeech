@@ -12,7 +12,7 @@ export function register() {
     registered = true;
     addPiperVoice({
         key: "si_LK-google-medium",
-        name: "Google (Piper)",
+        name: "Google Sinhala (Piper)",
         lang: "si-LK",
         modelUrl: new URL("si_LK-google-medium.onnx", files).href,
         configUrl: new URL("si_LK-google-medium.onnx.json", files).href

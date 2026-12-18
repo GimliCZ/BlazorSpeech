@@ -32,6 +32,16 @@ const ID_PATTERN = /^[a-z]{2,3}_[A-Z]{2}-[a-z0-9_]+-(x_low|low|medium|high)$/;
 const PROJECT_TYPE = "{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}";
 const LIBRARY_GUID = "{6D616EA4-D32B-4145-8176-1929A52411E5}";
 const VERSION = "1.0.0-preview.1";
+// Piper's language code → the BCP 47 language browsers and OS voices use.
+const LANGUAGE_ALIASES = { no: "nb" };
+// Terms of the models voices are fine-tuned from; a voice inherits them.
+const BASE_LICENSES = {
+    hifi_tts_92: "CC BY 4.0, Hi-Fi TTS",
+    rdh: "CC0",
+    kristin: "public domain",
+    bryce: "public domain",
+    libritts_r: "CC BY 4.0, LibriTTS-R"
+};
 
 function fail(message) {
     console.error(`scaffold-voices: error: ${message}`);
@@ -77,8 +87,8 @@ for (const voice of included) {
 write(join(voicesDir, "BlazorSpeech.Voices.sln"), solution(included));
 write(join(voicesDir, "VOICES.md"), voicesMd(entries, catalog.revision));
 updateExample(included.filter(v => v.example));
-updateMainSolution(included.filter(v => v.example));
 updateRevision(catalog.revision);
+updateMainSolution(included.filter(v => v.example));
 
 // Folders of voices that are no longer included.
 const keep = new Set(included.map(v => v.id));
@@ -121,6 +131,8 @@ function validate(data) {
             for (const field of ["name", "license"])
                 if (typeof v[field] !== "string" || !v[field].trim())
                     fail(`${v.key}: an included voice needs "${field}"`);
+            if (v.base && !Object.hasOwn(BASE_LICENSES, v.base))
+                fail(`${v.key}: unknown base "${v.base}": add its license to BASE_LICENSES in scaffold-voices.mjs`);
             if (/["\\<>&]/.test(v.name))
                 fail(`${v.key}: "name" must not contain quotes, backslashes or markup characters`);
         } else if (v.status === "exclude") {
@@ -132,11 +144,19 @@ function validate(data) {
             fail(`${v.key}: "status" must be "include" or "exclude"`);
         }
     }
-    return [...data.voices].sort((a, b) => a.key.localeCompare(b.key));
+    const names = new Map();
+    for (const v of data.voices.filter(v => v.status === "include")) {
+        if (names.has(v.name))
+            fail(`${v.key}: name "${v.name}" is already used by ${names.get(v.name)} (VoiceName must pick one voice)`);
+        names.set(v.name, v.key);
+    }
+    // Code-unit order, not localeCompare: the output must not depend on the machine's locale.
+    return [...data.voices].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 function parts(key) {
-    const [, language, region, , quality] = KEY_PATTERN.exec(key);
+    const [, piperLanguage, region, , quality] = KEY_PATTERN.exec(key);
+    const language = LANGUAGE_ALIASES[piperLanguage] ?? piperLanguage;
     return { language, region, tag: `${language}-${region}`, quality: quality.replace("_", "-") };
 }
 
@@ -152,7 +172,7 @@ function csproj(voice) {
     const title = `BlazorSpeech voice: ${lang}, ${voice.name} (Piper, ${quality})`;
     const description = `Offline ${lang} voice ${voice.name} (Piper, ${quality} quality) for BlazorSpeech. `
         + "Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. "
-        + `Model license: ${voice.license}; see LICENSE.md, which includes the voice's MODEL_CARD.`;
+        + `Model license: ${licenseText(voice)}; see LICENSE.md, which includes the voice's MODEL_CARD.`;
     return `<Project Sdk="Microsoft.NET.Sdk.Razor">
 
     <!-- Generated from voices/catalog.json by voices/tools/scaffold-voices.mjs: edit the catalog, not this file. -->
@@ -241,7 +261,7 @@ function voicesMd(voices, revision) {
     const cell = s => String(s ?? "").replaceAll("|", "\\|");
     const rows = voices.filter(v => v.status === "include").map(v => {
         const { tag, quality } = parts(v.key);
-        return `| ${cell(languageName(tag))} | ${cell(v.name)} | ${cell(v.gender ?? "")} | ${quality} | ${cell(v.license + (v.note ? ` (note: ${v.note})` : ""))} | ${cell(v.base ?? "")} | \`BlazorSpeech.Voice.${v.id}\` |`;
+        return `| ${cell(languageName(tag))} | ${cell(v.name)} | ${cell(v.gender ?? "")} | ${quality} | ${cell(licenseText(v) + (v.note ? ` (note: ${v.note})` : ""))} | \`BlazorSpeech.Voice.${v.id}\` |`;
     });
     const excluded = voices.filter(v => v.status === "exclude")
         .map(v => `| \`${v.key}\` | ${cell(v.reason)} |`);
@@ -252,16 +272,16 @@ edit the catalog, not this file. Voices come from
 [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) at revision
 \`${revision}\`. Each package's LICENSE.md holds the voice's full MODEL_CARD.
 
-"Base" is the model a voice was fine-tuned from: hifi_tts_92 is CC BY 4.0
-(Hi-Fi TTS), rdh is CC0, kristin and bryce are public domain. A note marks
-what the MODEL_CARD leaves open. Before publishing a package,
+A voice fine-tuned from another model also carries that model's terms; the
+license column names both (attribution is due for CC BY and CC BY-SA). A note
+marks what the MODEL_CARD leaves open. Before publishing a package,
 run \`node voices/tools/check-catalog.mjs\` (needs huggingface.co) and read the
 MODEL_CARD yourself.
 
 ## Packaged voices (${rows.length})
 
-| Language | Voice | Gender | Quality | License | Base | Package |
-| --- | --- | --- | --- | --- | --- | --- |
+| Language | Voice | Gender | Quality | License | Package |
+| --- | --- | --- | --- | --- | --- |
 ${rows.join("\n")}
 
 ## Not packaged (${excluded.length})
@@ -285,11 +305,27 @@ function updateExample(voices) {
     write(path, text.replace(pattern, block));
 }
 
+/** The voice's license plus the terms it inherits from its base model. */
+function licenseText(voice) {
+    if (!voice.base)
+        return voice.license;
+    const inherited = BASE_LICENSES[voice.base];
+    return `${voice.license}; fine-tuned from ${voice.base}${inherited ? ` (${inherited})` : ""}`;
+}
+
 function updateMainSolution(voices) {
     const sln = join(root, "BlazorSpeech.sln");
     if (!existsSync(sln))
         return;
-    const dotnet = (...a) => execFileSync("dotnet", ["sln", sln, ...a], { encoding: "utf8" });
+    const dotnet = (...a) => {
+        try {
+            return execFileSync("dotnet", ["sln", sln, ...a], { encoding: "utf8" });
+        } catch (err) {
+            fail(err.code === "ENOENT"
+                ? "dotnet is not on the PATH: BlazorSpeech.sln was not updated (everything else was)"
+                : `dotnet sln ${a[0]} failed: ${err.stderr || err.message}`);
+        }
+    };
     const pattern = /^voices[\\/]([^\\/]+)[\\/]BlazorSpeech\.Voice\.\1\.csproj$/;
     const listed = dotnet("list").split(/\r?\n/).map(l => l.trim()).map(l => pattern.exec(l)).filter(Boolean);
     const present = new Map(listed.map(m => [m[1], m[0]]));
@@ -303,7 +339,7 @@ function updateMainSolution(voices) {
         console.log(`scaffold-voices: removed from BlazorSpeech.sln: ${stale.join(", ")}`);
     }
     if (missing.length) {
-        execFileSync("dotnet", ["sln", sln, "add", "--solution-folder", "voices", ...missing.map(p => join(root, p))], { encoding: "utf8" });
+        dotnet("add", "--solution-folder", "voices", ...missing.map(p => join(root, p)));
         changed++;
         console.log(`scaffold-voices: added to BlazorSpeech.sln: ${missing.join(", ")}`);
     }

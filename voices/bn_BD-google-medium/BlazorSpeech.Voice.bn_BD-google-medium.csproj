@@ -4,8 +4,8 @@
     <PropertyGroup>
         <PiperVoiceKey>bn_BD-google-medium</PiperVoiceKey>
         <Version>1.0.0-preview.1</Version>
-        <Title>BlazorSpeech voice: Bangla (Bangladesh), Google (Piper, medium)</Title>
-        <Description>Offline Bangla (Bangladesh) voice Google (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY-SA 4.0 (OpenSLR 37) and CMU license (CMU Indic); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
+        <Title>BlazorSpeech voice: Bangla (Bangladesh), Google Bangla (Piper, medium)</Title>
+        <Description>Offline Bangla (Bangladesh) voice Google Bangla (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY-SA 4.0 (OpenSLR 37) and CMU license (CMU Indic); fine-tuned from hifi_tts_92 (CC BY 4.0, Hi-Fi TTS); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
     </PropertyGroup>
 
 </Project>

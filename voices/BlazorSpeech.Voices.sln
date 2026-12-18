@@ -70,8 +70,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.hy_AM-go
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.it_IT-serena-medium", "it_IT-serena-medium\BlazorSpeech.Voice.it_IT-serena-medium.csproj", "{6617C503-947A-484B-FCAD-46D7915EB5A0}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ja_JP-kokoro-medium", "ja_JP-kokoro-medium\BlazorSpeech.Voice.ja_JP-kokoro-medium.csproj", "{DC2E500B-0A3F-A537-925F-A3F42409A17C}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.kk_KZ-issai-high", "kk_KZ-issai-high\BlazorSpeech.Voice.kk_KZ-issai-high.csproj", "{9E889044-6DE0-E120-B70F-469D05B3A2CC}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.kn_IN-google-medium", "kn_IN-google-medium\BlazorSpeech.Voice.kn_IN-google-medium.csproj", "{705857C0-2B5B-8414-156F-75D9F4D133A8}"
@@ -262,10 +260,6 @@ Global
 		{6617C503-947A-484B-FCAD-46D7915EB5A0}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{6617C503-947A-484B-FCAD-46D7915EB5A0}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{6617C503-947A-484B-FCAD-46D7915EB5A0}.Release|Any CPU.Build.0 = Release|Any CPU
-		{DC2E500B-0A3F-A537-925F-A3F42409A17C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{DC2E500B-0A3F-A537-925F-A3F42409A17C}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{DC2E500B-0A3F-A537-925F-A3F42409A17C}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{DC2E500B-0A3F-A537-925F-A3F42409A17C}.Release|Any CPU.Build.0 = Release|Any CPU
 		{9E889044-6DE0-E120-B70F-469D05B3A2CC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{9E889044-6DE0-E120-B70F-469D05B3A2CC}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9E889044-6DE0-E120-B70F-469D05B3A2CC}.Release|Any CPU.ActiveCfg = Release|Any CPU

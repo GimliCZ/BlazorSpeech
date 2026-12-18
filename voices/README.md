@@ -1,6 +1,6 @@
 # BlazorSpeech voice packages
 
-**[VOICES.md](VOICES.md) lists every packaged voice (58 voices in 40 languages)
+**[VOICES.md](VOICES.md) lists every packaged voice (57 voices in 39 languages)
 with its license, and the catalog voices left out and why.**
 
 Each folder here builds one NuGet package, `BlazorSpeech.Voice.<piper key>`,

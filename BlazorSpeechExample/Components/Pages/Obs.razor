@@ -44,6 +44,7 @@
     private const string PiperEnglish = "piper:en_US-ljspeech-medium";
     private const string PiperCzechFemale = "piper:cs_CZ-kasandra-medium";
     private const string PiperEnglishMale = "piper:en_US-norman-medium";
+    private static readonly string[] PiperVoiceIds = [PiperCzech, PiperCzechFemale, PiperEnglish, PiperEnglishMale];
 
     private const string LongCzech =
         "Tohle je delší text, na kterém je vidět, jak rychle začne mluvit první věta. " +
@@ -130,7 +131,7 @@
             await LoadVoicesAsync();
             var native = _voices.Where(v => v.Engine == "native").ToList();
 
-            // The engine keeps two models in memory: Kasandra and Norman load when they speak.
+            // The engine keeps two models in memory: Kasandra and Norman load when they speak (at the end).
             foreach (var id in new[] { PiperCzech, PiperEnglish })
                 await PreloadAsync(id);
 
@@ -138,10 +139,6 @@
                 new SpeechOptions { VoiceId = PiperCzech }, expect: "piper: Jirka (Piper)");
             await SpeakAsync("Piper English", "Hello! This is the offline English voice. It runs entirely in the browser.",
                 new SpeechOptions { VoiceId = PiperEnglish }, expect: "piper: LJSpeech (Piper)");
-            await SpeakAsync("Piper Czech, Kasandra", "Dobrý den. Já jsem Kasandra, druhý offline český hlas.",
-                new SpeechOptions { VoiceId = PiperCzechFemale }, "includes loading the model", "piper: Kasandra (Piper)");
-            await SpeakAsync("Piper English, Norman", "Hello! I am Norman, another offline English voice.",
-                new SpeechOptions { VoiceId = PiperEnglishMale }, "includes loading the model", "piper: Norman (Piper)");
 
             var nativeEnglish = native.FirstOrDefault(v => v.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase));
             if (nativeEnglish is null)
@@ -157,9 +154,10 @@
                 await SpeakAsync("Native Czech", "Dobrý den, tohle je vlastní český hlas prohlížeče.",
                     new SpeechOptions { VoiceId = nativeCzech.Id }, expect: $"native: {nativeCzech.Name}");
 
-            // Bundled engines come first: Piper (Jirka or Kasandra) must win even when the system has a Czech voice.
+            // Bundled engines come first: Piper must win even when the system has a Czech voice,
+            // and of the two Czech Piper voices the first by key (Jirka), whatever order they registered in.
             await SpeakAsync("Language cs-CZ only", "Tuhle větu vybral jen jazyk, bez konkrétního hlasu.",
-                new SpeechOptions { Language = "cs-CZ" }, expect: "piper:");
+                new SpeechOptions { Language = "cs-CZ" }, expect: "piper: Jirka (Piper)");
             var (defaultEngine, why) = ExpectedDefault(native);
             await SpeakAsync("No voice, no language", "Default voice. Výchozí hlas.",
                 new SpeechOptions(), why, defaultEngine);
@@ -169,6 +167,11 @@
 
             await SpeakAsync("Piper long text", LongCzech, new SpeechOptions { VoiceId = PiperCzech },
                 $"{LongCzech.Length} characters", "piper: Jirka (Piper)");
+            // Last: the engine keeps two models in memory, so these two evict Jirka and LJSpeech.
+            await SpeakAsync("Piper Czech, Kasandra", "Dobrý den. Já jsem Kasandra, druhý offline český hlas.",
+                new SpeechOptions { VoiceId = PiperCzechFemale }, "includes loading the model", "piper: Kasandra (Piper)");
+            await SpeakAsync("Piper English, Norman", "Hello! I am Norman, another offline English voice.",
+                new SpeechOptions { VoiceId = PiperEnglishMale }, "includes loading the model", "piper: Norman (Piper)");
 
             await StopTestAsync();
 
@@ -230,7 +233,7 @@
         _voices = (await Speech.GetVoicesAsync()).ToList();
         // Engines register on their own schedule; the browser may list its voices late.
         while (watch.Elapsed < TimeSpan.FromSeconds(5) &&
-               (_voices.Count(v => v.Engine == "piper") < 2 || !_voices.Any(v => v.Engine == "native")))
+               (!PiperVoiceIds.All(id => _voices.Any(v => v.Id == id)) || !_voices.Any(v => v.Engine == "native")))
         {
             await Task.Delay(500, _lifetime.Token);
             _voices = (await Speech.GetVoicesAsync()).ToList();
@@ -239,9 +242,11 @@
         var native = _voices.Where(v => v.Engine == "native").ToList();
         var piper = _voices.Where(v => v.Engine == "piper").ToList();
         var languages = string.Join(", ", native.Select(v => v.LanguageTag).Distinct().Order());
-        Add("Voices", piper.Count >= 2 ? "ok" : "FAIL", null, watch.ElapsedMilliseconds,
+        var missing = PiperVoiceIds.Where(id => piper.All(v => v.Id != id)).ToList();
+        Add("Voices", missing.Count == 0 ? "ok" : "FAIL", null, watch.ElapsedMilliseconds,
             $"native {native.Count} [{languages}]; piper {piper.Count} [{string.Join(", ", piper.Select(v => v.Name))}]" +
-            (native.Count == 0 ? "; waited 5 s for browser voices, none came" : ""));
+            (native.Count == 0 ? "; waited 5 s for browser voices, none came" : "") +
+            (missing.Count > 0 ? $"; missing {string.Join(", ", missing)}" : ""));
 
         // DisposeAsync only removes a handler that exists: don't add one after it ran.
         if (!_subscribed && !_lifetime.IsCancellationRequested)

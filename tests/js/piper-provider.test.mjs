@@ -13,8 +13,11 @@ addPiperVoice(voice("en_US-norman-medium", "Norman", "en-US"));
 addPiperVoice(voice("cs_CZ-kasandra-medium", "Kasandra", "cs-CZ"));
 addPiperVoice(voice("en_US-ljspeech-medium", "LJSpeech", "en-US"));
 addPiperVoice(voice("cs_CZ-jirka-medium", "Jirka", "cs-CZ"));
+addPiperVoice(voice("pt_PT-tugão-medium", "Tugão", "pt-PT"));   // a real piper-voices key with a diacritic
 const ids = (await getVoices()).filter(v => v.engine === "piper").map(v => v.id);
-assert.deepEqual(ids, ["piper:cs_CZ-jirka-medium", "piper:cs_CZ-kasandra-medium", "piper:en_US-ljspeech-medium", "piper:en_US-norman-medium"]);
+assert.deepEqual(ids, ["piper:cs_CZ-jirka-medium", "piper:cs_CZ-kasandra-medium", "piper:en_US-ljspeech-medium",
+    "piper:en_US-norman-medium", "piper:pt_PT-tugão-medium"]);
+assert.throws(() => addPiperVoice(voice("../evil", "Evil", "en-US")), /key/);
 
 console.log("ALL OK");
 process.exit(0);

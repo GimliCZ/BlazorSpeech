@@ -193,7 +193,7 @@ package that registers itself when Blazor starts (a Blazor JS initializer):
 dotnet add package BlazorSpeech.Voice.cs_CZ-jirka-medium
 dotnet add package BlazorSpeech.Voice.en_US-ljspeech-medium
 ```
-There are 58 voices in 40 languages, all under free licenses (public domain,
+There are 57 voices in 39 languages, all under free licenses (public domain,
 CC0, CC BY, CC BY-SA, ...): see [voices/VOICES.md](voices/VOICES.md).
 The voice then appears in `GetVoicesAsync()` with `Engine == "piper"` and
 `Id == "piper:cs_CZ-jirka-medium"`. Speak with it like any other voice

@@ -4,8 +4,8 @@
     <PropertyGroup>
         <PiperVoiceKey>mr_IN-google-medium</PiperVoiceKey>
         <Version>1.0.0-preview.1</Version>
-        <Title>BlazorSpeech voice: Marathi (India), Google (Piper, medium)</Title>
-        <Description>Offline Marathi (India) voice Google (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY-SA 4.0 (OpenSLR 64); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
+        <Title>BlazorSpeech voice: Marathi (India), Google Marathi (Piper, medium)</Title>
+        <Description>Offline Marathi (India) voice Google Marathi (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY-SA 4.0 (OpenSLR 64); fine-tuned from hifi_tts_92 (CC BY 4.0, Hi-Fi TTS); see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
     </PropertyGroup>
 
 </Project>

@@ -12,7 +12,7 @@ export function register() {
     registered = true;
     addPiperVoice({
         key: "bn_BD-google-medium",
-        name: "Google (Piper)",
+        name: "Google Bangla (Piper)",
         lang: "bn-BD",
         modelUrl: new URL("bn_BD-google-medium.onnx", files).href,
         configUrl: new URL("bn_BD-google-medium.onnx.json", files).href

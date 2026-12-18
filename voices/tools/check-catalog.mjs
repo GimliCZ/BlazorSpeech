@@ -16,7 +16,7 @@
 //
 // Usage: node voices/tools/check-catalog.mjs [--only <key>,<key>] [--root <repo root>]
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,8 +26,8 @@ const DEFAULT_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve";
 export const RED_FLAGS = [
     { pattern: /\blessac\b/i, why: "fine-tuned from lessac (Blizzard 2013 terms)" },
     { pattern: /\bryan\b/i, why: "fine-tuned from ryan (RyanSpeech, CC BY-NC-SA 4.0)" },
-    { pattern: /hi-?fi[ _-]?captain|\bhfc_/i, why: "Hi-Fi CAPTAIN (CC BY-NC-SA 4.0)" },
-    { pattern: /non-?commercial|\bBY-NC\b|\bNC\b/i, why: "non-commercial terms" },
+    { pattern: /hi[ _-]?fi[ _-]?captain|\bhfc_/i, why: "Hi-Fi CAPTAIN (CC BY-NC-SA 4.0)" },
+    { pattern: /non[ _-]?commercial|\bBY-NC\b|\bNC\b/i, why: "non-commercial terms" },
     { pattern: /see url/i, why: "license given only as \"see URL\"" }
 ];
 
@@ -43,12 +43,13 @@ export function espeakVoices(phonemizeModule) {
     return names;
 }
 
-/** The dictionary an espeak voice name needs: "en-us" → "en", "cmn" → "cmn". */
+// espeak-ng voices whose dictionary has another name (their lang file says "dictionary ...").
+const ESPEAK_DICTIONARIES = { nb: "no", hyw: "hy" };
+
+/** The dictionary an espeak voice name needs: "en-us" → "en", "nb" → "no". */
 export function espeakDict(voice) {
-    const v = voice.toLowerCase();
-    if (v === "cmn" || v.startsWith("cmn-") || v === "yue")
-        return v.split("-")[0];
-    return v.split(/[-_]/)[0];
+    const v = voice.toLowerCase().split(/[-_]/)[0];
+    return ESPEAK_DICTIONARIES[v] ?? v;
 }
 
 async function main() {
@@ -69,15 +70,31 @@ async function main() {
         console.log("check-catalog: note: Piper runtime not restored (build BlazorSpeechLibrary once); espeak data not checked");
 
     const listed = JSON.parse(await text(`${rootUrl}/voices.json`));
+    // Voices are removed upstream, e.g. at a speaker's request: the pinned revision
+    // still has them, so compare with main too.
+    const current = catalog.revision === "main" ? listed : JSON.parse(await text(`${base}/main/voices.json`));
     let failures = 0;
+    let failed = false;
     const problem = (key, message) => {
         failures++;
+        failed = true;
         console.log(`FAIL ${key}: ${message}`);
     };
 
+    // --only takes keys or package ids (pt_PT-tugao-medium for pt_PT-tugão-medium).
+    const ascii = key => key.normalize("NFD").replace(/\p{M}/gu, "");
+    if (only) {
+        const unknown = only.filter(o => !catalog.voices.some(v => v.key === o || ascii(v.key) === o));
+        if (unknown.length) {
+            console.error(`check-catalog: error: not in catalog.json: ${unknown.join(", ")}`);
+            process.exit(1);
+        }
+    }
+
     for (const voice of catalog.voices) {
-        if (only && !only.includes(voice.key))
+        if (only && !only.includes(voice.key) && !only.includes(ascii(voice.key)))
             continue;
+        failed = false;
         const entry = listed[voice.key];
         if (!entry) {
             if (voice.status === "include")
@@ -88,6 +105,8 @@ async function main() {
         }
         if (voice.status !== "include")
             continue;
+        if (!current[voice.key])
+            problem(voice.key, "removed from piper-voices main since the pinned revision: find out why before publishing");
         const path = name => Object.keys(entry.files ?? {}).find(p => p.split("/").pop() === name);
         const cardPath = path("MODEL_CARD");
         const configPath = path(`${voice.key}.onnx.json`);
@@ -111,7 +130,8 @@ async function main() {
         const espeak = config.espeak?.voice;
         if (type === "espeak" && dicts && espeak && !dicts.has(espeakDict(espeak)))
             problem(voice.key, `espeak-ng voice '${espeak}' is not in the bundled espeak-ng data`);
-        console.log(`ok   ${voice.key}: ${voice.license}`);
+        if (!failed)
+            console.log(`ok   ${voice.key}: ${voice.license}`);
     }
 
     if (!only) {
@@ -144,5 +164,8 @@ async function text(url) {
     process.exit(2);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+// Run when started as a script (not when the tests import the helpers). realpath on
+// both sides: import.meta.url has symlinks resolved, argv[1] does not.
+const self = realpathSync(fileURLToPath(import.meta.url));
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === self)
     await main();
