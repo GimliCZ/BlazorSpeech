@@ -9,14 +9,16 @@ builder.Services.AddRazorComponents()
     .AddCircuitOptions(options => { options.DetailedErrors = true; })
     .AddHubOptions(o =>
     {
-        // Increase maximum message size to 2 MB (adjust as needed)
+        // The voice list goes from the browser to the server in one message: Edge
+        // lists 250+ voices, far over SignalR's 32 KB default. 2 MB is plenty.
         o.MaximumReceiveMessageSize = 2 * 1024 * 1024;
     });
 
 builder.Services.AddSignalR(options => { options.EnableDetailedErrors = true; });
 
 
-// Register BlazorSpeechExample - clean, minimal, performant
+// Browser voices plus the built-in offline Piper engine; the voices come from
+// the BlazorSpeech.Voice.* projects referenced in the .csproj.
 builder.Services.AddBlazorSpeech();
 
 var app = builder.Build();

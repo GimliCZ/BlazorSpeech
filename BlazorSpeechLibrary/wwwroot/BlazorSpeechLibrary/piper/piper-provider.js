@@ -7,7 +7,7 @@
 // downloaded from the internet at runtime.
 //
 // Usage:
-//   import { addPiperVoice } from "/_content/BlazorSpeech.Piper/piper-provider.js";
+//   import { addPiperVoice } from "/_content/BlazorSpeech/BlazorSpeechLibrary/piper/piper-provider.js";
 //   addPiperVoice({
 //       key: "cs_CZ-jirka-medium",              // unique; becomes VoiceInfo.Id "piper:cs_CZ-jirka-medium"
 //       name: "Jirka (Piper)",
@@ -26,7 +26,7 @@
 // a normal browser tab needs a click on the page first. If audio stays blocked,
 // the utterance fails with error "not-allowed" (like the browser's own voices).
 
-import { registerProvider } from "../BlazorSpeech/BlazorSpeechLibrary/cleanspeech.min.js";
+import { registerProvider } from "../cleanspeech.min.js";
 
 const ENGINE_ID = "piper";
 const INSTANCE_KEY = Symbol.for("BlazorSpeech.piper");

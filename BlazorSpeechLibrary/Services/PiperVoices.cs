@@ -1,13 +1,15 @@
+using BlazorSpeech.Interfaces;
 using Microsoft.JSInterop;
 
-namespace BlazorSpeech.Piper.Services;
+namespace BlazorSpeech.Services;
 
 /// <summary>
-///     JS interop wrapper around piper-provider.js.
+///     JS interop wrapper around piper/piper-provider.js.
 /// </summary>
 public sealed class PiperVoices : IPiperVoices
 {
-    private const string ModulePath = "./_content/BlazorSpeech.Piper/piper-provider.js";
+    private static readonly string ModulePath =
+        $"./_content/{typeof(PiperVoices).Assembly.GetName().Name ?? "BlazorSpeech"}/BlazorSpeechLibrary/piper/piper-provider.js";
     private const string IdPrefix = "piper:";
 
     private readonly Lazy<Task<IJSObjectReference>> _moduleTask;

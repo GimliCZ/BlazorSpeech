@@ -1,4 +1,5 @@
 @page "/obs"
+@layout ObsLayout
 @rendermode InteractiveServer
 @implements IAsyncDisposable
 @using System.Text.Json
@@ -17,7 +18,7 @@
     @if (!_running)
     {
         <button id="start" @onclick="RunAsync">@(_results.Count == 0 ? "Start test" : "Run again")</button>
-        <a class="small" href="/">manual player</a>
+        <a class="small" href="">player</a>
     }
     <table id="results">
         <tr><th>Step</th><th>Result</th><th>Start ms</th><th>Total ms</th><th>Detail</th></tr>

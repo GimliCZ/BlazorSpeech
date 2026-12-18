@@ -13,7 +13,7 @@
         <PackageProjectUrl>https://github.com/GimliCZ/BlazorSpeech/</PackageProjectUrl>
         <License>https://github.com/GimliCZ/BlazorSpeech/blob/master/LICENSE</License>
         <RepositoryUrl>https://github.com/GimliCZ/BlazorSpeech/</RepositoryUrl>
-        <Description>Small TTS Library which gives you ability to read text in Blazor</Description>
+        <Description>Text to speech for Blazor: the browser's own voices plus a built-in offline Piper engine (espeak-ng and ONNX Runtime Web compiled to WASM) that runs entirely in the browser and loads everything from the app's own origin, with no network access at runtime. Voices for Piper come as BlazorSpeech.Voice.* packages.</Description>
         <Copyright>Copyright (c) Gimli_CZ 2026</Copyright>
         <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
         <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
@@ -40,6 +40,45 @@
             <PackagePath>.</PackagePath>
             <Visible>true</Visible>
         </None>
+        <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
     </ItemGroup>
+
+    <ItemGroup>
+        <!-- npm tooling for the Piper runtime only; not web content -->
+        <None Remove="node_modules\**" />
+        <Content Remove="node_modules\**" />
+    </ItemGroup>
+
+    <!--
+      wwwroot/BlazorSpeechLibrary/piper/vendor (the Piper engine's runtime: ONNX
+      Runtime Web + piper_phonemize/espeak-ng, ~33 MB) is not committed. It is
+      copied from the npm packages pinned in package-lock.json on the first build
+      and again whenever package-lock.json or the copy script changes (needs
+      Node.js 18+ and npm). Manual refresh: `npm ci && npm run vendor`.
+      npm runs with ignore-scripts: only files are copied, no package code runs.
+    -->
+    <Target Name="PiperRestoreVendorAssets"
+            Condition="'$(DesignTimeBuild)' != 'true'"
+            BeforeTargets="BeforeBuild;ResolveStaticWebAssetsInputs;ResolveProjectStaticWebAssets"
+            Inputs="$(MSBuildProjectDirectory)\package-lock.json;$(MSBuildProjectDirectory)\tools\copy-vendor-assets.mjs"
+            Outputs="$(MSBuildProjectDirectory)\wwwroot\BlazorSpeechLibrary\piper\vendor\versions.json">
+        <Exec Command="npm --version" StandardOutputImportance="low" IgnoreExitCode="true">
+            <Output TaskParameter="ExitCode" PropertyName="_PiperNpmExitCode" />
+        </Exec>
+        <Error Condition="'$(_PiperNpmExitCode)' != '0'"
+               Text="BlazorSpeech: building from source needs Node.js 18+ and npm on the PATH, to copy the Piper engine's runtime into wwwroot/BlazorSpeechLibrary/piper/vendor (see README, Building from source)." />
+        <Message Importance="high" Text="BlazorSpeech: copying the Piper runtime from npm into wwwroot/BlazorSpeechLibrary/piper/vendor..." />
+        <Exec Command="npm ci --ignore-scripts --no-audit --no-fund" WorkingDirectory="$(MSBuildProjectDirectory)" />
+        <Exec Command="node tools/copy-vendor-assets.mjs" WorkingDirectory="$(MSBuildProjectDirectory)" />
+        <!--
+          The copy replaced the vendor folder after evaluation globbed it (or
+          before it existed): drop Content items whose files are gone and add the
+          new files once.
+        -->
+        <ItemGroup>
+            <Content Remove="@(Content)" Condition="!Exists('%(Content.FullPath)')" />
+            <Content Include="wwwroot\BlazorSpeechLibrary\piper\vendor\**\*" Exclude="@(Content)" />
+        </ItemGroup>
+    </Target>
 
 </Project>

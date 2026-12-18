@@ -261,12 +261,12 @@ paket-files/
 __pycache__/
 *.pyc
 
-# BlazorSpeech.Piper: npm tooling and vendor runtime copied at build time
-BlazorSpeechPiper/node_modules/
-BlazorSpeechPiper/wwwroot/vendor/
+# BlazorSpeech: npm tooling and the Piper runtime copied at build time
+BlazorSpeechLibrary/node_modules/
+BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary/piper/vendor/
 
 # BlazorSpeech.Voice.* packages: voice files downloaded at build time
 voices/*/wwwroot/voice/
 
-# OBS test app: result files from local runs
-tests/ObsTest/obs-test-results/
+# Example app: OBS test results from local runs
+BlazorSpeechExample/obs-test-results/

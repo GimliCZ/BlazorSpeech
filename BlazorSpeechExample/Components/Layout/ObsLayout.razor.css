@@ -1,0 +1,31 @@
+/* Covers the whole page with a solid background: an OBS browser source is transparent by default. */
+.obs-page {
+    position: fixed;
+    inset: 0;
+    overflow: auto;
+    background: #14161a;
+    color: #e8e8e8;
+    font: 18px/1.4 system-ui, sans-serif;
+}
+
+/* Blazor shows this bar (display: block) on an unhandled error; hidden until then. */
+#blazor-error-ui {
+    color-scheme: light only;
+    background: lightyellow;
+    color: #222;
+    bottom: 0;
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}

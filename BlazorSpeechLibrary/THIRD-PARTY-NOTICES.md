@@ -1,7 +1,8 @@
 # Third-party notices
 
-BlazorSpeech.Piper ships the following files in `wwwroot/vendor`
-(exact versions and SHA-256 hashes are in `wwwroot/vendor/versions.json`).
+BlazorSpeech ships the following files for its Piper engine in
+`wwwroot/BlazorSpeechLibrary/piper/vendor` (exact versions and SHA-256 hashes
+are in `versions.json` in that folder).
 
 | Files | Source | License |
 |---|---|---|

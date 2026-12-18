@@ -1,8 +1,9 @@
-# OBS and browser test app
+# BlazorSpeech example
 
-A small Blazor app that uses the library, the Piper engine and both voice
-packages straight from this repository, to check them in OBS, Chrome, Edge
-and Firefox on any OS.
+The one example app of this repository. It uses the library (with its built-in
+Piper engine) and both voice packages straight from the source, so it always
+shows the current code. Use it to try the voices and to test them in OBS,
+Chrome, Edge and Firefox on any OS.
 
 ## Run
 
@@ -11,17 +12,18 @@ build (it downloads the voices from Hugging Face and the WebAssembly runtime
 from npm, about 150 MB together; later builds work offline).
 
 ```sh
-dotnet run --project tests/ObsTest
+dotnet run --project BlazorSpeechExample
 ```
 
-The app listens on http://localhost:5170.
+The app listens on http://localhost:5158.
 
-- **http://localhost:5170/obs** runs the automatic test. In OBS it starts by
+- **http://localhost:5158/** is the player: pick any voice (or let the
+  language pick one), speak, stop, preload a Piper voice. The English and Czech
+  sample buttons fill in a text and its language.
+- **http://localhost:5158/obs** runs the automatic test. In OBS it starts by
   itself; in a browser click **Start test** (browsers play audio only after a
   click). Results show on the page, in the console, and are saved to
-  `tests/ObsTest/obs-test-results/<time>-<obs|chrome|edge|firefox>.json`.
-- **http://localhost:5170/** is a manual player: pick any voice, speak, stop,
-  preload.
+  `BlazorSpeechExample/obs-test-results/<time>-<obs|chrome|edge|firefox>.json`.
 
 The automatic test lists all voices (the browser's own and Piper's), loads
 both Piper models, then speaks: Piper Czech, Piper English, the browser's
@@ -39,7 +41,7 @@ time from the stop call to the idle event.
 ## In OBS
 
 1. Start the app, then in OBS: **Sources → + → Browser**, URL
-   `http://localhost:5170/obs`, width 1280, height 720.
+   `http://localhost:5158/obs`, width 1280, height 720.
 2. Run it twice: with **Control audio via OBS** off, and on. With it on, Piper
    should show up in the OBS audio mixer (Web Audio); the system's own voices
    may keep playing straight to the speakers, because the OS speaks them

@@ -4,7 +4,7 @@
         <PiperVoiceKey>en_US-ljspeech-medium</PiperVoiceKey>
         <Version>1.0.0-preview.1</Version>
         <Title>BlazorSpeech voice: English (US), LJSpeech (Piper, medium)</Title>
-        <Description>Offline US English voice LJSpeech (Piper, medium quality) for BlazorSpeech. Registers itself with the BlazorSpeech.Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: see LICENSE.md, which includes the voice's MODEL_CARD; some Piper voices allow non-commercial use only.</Description>
+        <Description>Offline US English voice LJSpeech (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: see LICENSE.md, which includes the voice's MODEL_CARD; some Piper voices allow non-commercial use only.</Description>
     </PropertyGroup>
 
 </Project>

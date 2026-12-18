@@ -1,8 +1,8 @@
-// Tests for BlazorSpeechPiper/wwwroot/piper-text.js
+// Tests for BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary/piper/piper-text.js
 // Run: node tests/js/piper-text.test.mjs   (Node 18+; no dependencies)
 import assert from "node:assert/strict";
 const { splitText, splitSentences, MAX_CHUNK_CHARS } =
-    await import(new URL("../../BlazorSpeechPiper/wwwroot/piper-text.js", import.meta.url).href);
+    await import(new URL("../../BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary/piper/piper-text.js", import.meta.url).href);
 
 // numbers, dates, ordinals, abbreviations, initials stay in one sentence
 for (const text of [

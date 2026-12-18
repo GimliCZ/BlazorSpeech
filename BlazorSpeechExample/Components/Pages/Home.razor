@@ -1,22 +1,27 @@
 ﻿@page "/"
 @using System.Globalization
-@using BlazorSpeech.Interfaces
-@using BlazorSpeech.Models
-@using BlazorSpeech.Options
 @rendermode InteractiveServer
 @inject ISpeechSynthesizer Speech
+@inject IPiperVoices Piper
 @implements IDisposable
 
-<PageTitle>BlazorSpeechExample Demo</PageTitle>
+<PageTitle>BlazorSpeech Example</PageTitle>
 
 <div class="speech-demo">
-    <h1>BlazorSpeechExample Demo</h1>
-    <p class="subtitle">Production-grade speech synthesis for Blazor Server</p>
+    <h1>BlazorSpeech Example</h1>
+    <p class="subtitle">
+        The browser's own voices plus offline Piper voices that sound the same everywhere, OBS included.
+        <a href="obs">Automatic test for OBS and browsers</a>
+    </p>
 
     <div class="card">
         <h2>Text to Speak</h2>
+        <div class="samples">
+            <button class="btn btn-outline" @onclick='() => UseSample("en-US")'>English sample</button>
+            <button class="btn btn-outline" @onclick='() => UseSample("cs-CZ")'>Czech sample</button>
+        </div>
         <textarea @bind="text"
-                  @bind:after="OnTextChanged"
+                  @bind:event="oninput"
                   placeholder="Enter text to speak..."
                   rows="6"></textarea>
 
@@ -44,30 +49,33 @@
             }
             else
             {
-                <select @bind="selectedVoice">
-                    <option value="">Default System Voice</option>
+                <select @bind="selectedVoiceId">
+                    <option value="">Automatic: chosen by the language below</option>
 
                     @foreach (var group in voices
                                       .GroupBy(v => v.LanguageTag)
-                                      .OrderBy(g => g.Key))
+                                      .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
                     {
                         <optgroup label="@group.Key">
                             @foreach (var voice in group)
                             {
-                                <option value="@voice.Name">
-                                    @voice.Name
-                                    @(voice.IsDefault ? " ⭐" : "")
-                                    @(voice.IsLocalService ? " (Local)" : " (Cloud)")
-                                </option>
+                                <option value="@voice.Id">@Describe(voice)</option>
                             }
                         </optgroup>
                     }
                 </select>
 
                 <div class="voice-count">
-                    @voices.Count voices available
+                    @VoiceSummary()
                 </div>
             }
+        </div>
+
+        <div class="form-group">
+            <label>Language (for an automatic voice)</label>
+            <input type="text" @bind="language" @bind:event="oninput"
+                   disabled="@(!string.IsNullOrEmpty(selectedVoiceId))"
+                   placeholder="e.g. cs-CZ; empty = the browser's language"/>
         </div>
 
         <div class="form-group">
@@ -94,7 +102,7 @@
 
     <div class="actions">
         <button class="btn btn-primary" @onclick="SpeakAsync"
-                disabled="@(string.IsNullOrWhiteSpace(text) || isSpeaking)">
+                disabled="@(string.IsNullOrWhiteSpace(text))">
             @if (isSpeaking)
             {
                 <span>🔊 Speaking...</span>
@@ -109,6 +117,12 @@
             ⏹️ Stop
         </button>
 
+        <button class="btn btn-outline" @onclick="PreloadAsync"
+                disabled="@(isPreloading || !selectedVoiceId.StartsWith("piper:", StringComparison.Ordinal))"
+                title="Loads the selected Piper voice now, so its first sentence starts without waiting">
+            @(isPreloading ? "⏳ Loading model..." : "📦 Preload Piper voice")
+        </button>
+
         <button class="btn btn-outline" @onclick="LoadVoicesAsync" disabled="@isLoadingVoices">
             @if (isLoadingVoices)
             {
@@ -121,18 +135,10 @@
         </button>
     </div>
 
-    <div class="info-panel">
-        <h3>Features</h3>
-        <ul>
-            <li>✅ Zero events crossing JS/.NET boundary</li>
-            <li>✅ Fire-and-forget architecture</li>
-            <li>✅ Minimal CPU usage</li>
-            <li>✅ Thread-safe cancellation</li>
-            <li>✅ Voice caching with proper async loading</li>
-            <li>✅ Input sanitization</li>
-            <li>✅ No sync context storms</li>
-        </ul>
-    </div>
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="hint">@statusMessage</div>
+    }
 
     @if (!string.IsNullOrEmpty(errorMessage))
     {
@@ -140,102 +146,138 @@
             @errorMessage
         </div>
     }
+
+    <div class="info-panel">
+        <h3>How it works</h3>
+        <ul>
+            <li>✅ A voice picked in the list always speaks.</li>
+            <li>✅ Automatic: the language picks the voice. Built-in Piper voices come first, then the browser's own.</li>
+            <li>✅ Piper runs in the browser, offline, and sounds the same on every OS and in OBS.</li>
+            <li>✅ Every voice stays in the list; the browser's cloud voices need internet.</li>
+            <li>✅ The first sentence of a Piper voice waits for its model (~60 MB) unless it was preloaded; this page preloads the voice for the chosen language.</li>
+        </ul>
+    </div>
 </div>
 
 @code {
-    private string text { get; set; } = "Hello! This is BlazorSpeechExample - a production-grade speech synthesis library for Blazor.";
-    private string selectedVoice { get; set; } = "";
+    private static readonly Dictionary<string, string> Samples = new()
+    {
+        ["en-US"] = "Hello! This is BlazorSpeech. The same offline voice works in OBS, Chrome, Edge and Firefox.",
+        ["cs-CZ"] = "Dobrý den! Tohle je BlazorSpeech. Stejný offline hlas funguje v OBS, Chromu, Edgi i Firefoxu."
+    };
+
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly HashSet<string> preloaded = [];
+
+    private string text { get; set; } = Samples["en-US"];
+    private string language { get; set; } = "en-US";
+    private string selectedVoiceId { get; set; } = "";
     private float rate { get; set; } = 1.0f;
     private float pitch { get; set; } = 1.0f;
     private float volume { get; set; } = 1.0f;
 
     private bool isSpeaking { get; set; }
     private bool isLoadingVoices { get; set; }
+    private bool isPreloading { get; set; }
+    private bool subscribed;
     private string? errorMessage { get; set; }
-    private List<VoiceInfo> voices { get; } = new();
-    
-    private async Task OnSpeakingStateChanged(bool speaking)
-    {
-        isSpeaking = speaking;
-
-        // Ensure UI update happens on the correct sync context
-        await InvokeAsync(StateHasChanged);
-    }
+    private string? statusMessage { get; set; }
+    private List<VoiceInfo> voices { get; set; } = [];
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (!firstRender)
+            return;
+
+        await LoadVoicesAsync();
+        // The page may have been left while the voices loaded; Dispose has run then.
+        if (lifetime.IsCancellationRequested)
+            return;
+        Speech.SpeakingStateChanged += OnSpeakingStateChanged;
+        subscribed = true;
+        isSpeaking = await Speech.IsSpeakingOrPendingSpeechAsync();
+        StateHasChanged();
+        _ = WatchLateVoicesAsync(lifetime.Token);
+        // A Piper model (~60 MB) loads on first use; loading it now makes the first sentence start at once.
+        _ = PreloadForLanguageAsync(language);
+    }
+
+    private static string Describe(VoiceInfo voice)
+    {
+        var source = voice.Engine == "native"
+            ? voice.IsLocalService ? "browser, local" : "browser, cloud"
+            : $"built in ({voice.Engine}), offline";
+        return $"{voice.Name} · {source}{(voice.IsDefault ? " ⭐" : "")}";
+    }
+
+    private string VoiceSummary()
+    {
+        var parts = voices
+            .GroupBy(v => v.Engine)
+            .Select(g => g.Key == "native"
+                ? $"browser {g.Count()} ({g.Count(v => !v.IsLocalService)} cloud)"
+                : $"{g.Key} {g.Count()}");
+        return $"{voices.Count} voices: {string.Join(", ", parts)}";
+    }
+
+    private void UseSample(string tag)
+    {
+        text = Samples[tag];
+        language = tag;
+        selectedVoiceId = "";
+        _ = PreloadForLanguageAsync(tag);
+    }
+
+    private Task OnSpeakingStateChanged(bool speaking) =>
+        InvokeAsync(() =>
         {
-            await LoadVoicesAsync();
-            Speech.SpeakingStateChanged += OnSpeakingStateChanged;
-            isSpeaking = await Speech.IsSpeakingOrPendingSpeechAsync();
-        }
-        await base.OnAfterRenderAsync(firstRender);
-    }
-
-    private void OnTextChanged()
-    {
-        StateHasChanged();
-    }
-
-    private void OnVoiceChanged()
-    {
-        StateHasChanged();
-    }
+            isSpeaking = speaking;
+            StateHasChanged();
+        });
 
     private void OnRateChanged(ChangeEventArgs e)
     {
         if (float.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-        {
             rate = value;
-            StateHasChanged();
-        }
     }
 
     private void OnPitchChanged(ChangeEventArgs e)
     {
         if (float.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-        {
             pitch = value;
-            StateHasChanged();
-        }
     }
 
     private void OnVolumeChanged(ChangeEventArgs e)
     {
         if (float.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-        {
             volume = value;
-            StateHasChanged();
-        }
     }
-
 
     private async Task SpeakAsync()
     {
         if (string.IsNullOrWhiteSpace(text))
             return;
 
+        errorMessage = null;
         try
         {
+            var automatic = string.IsNullOrEmpty(selectedVoiceId);
             var options = new SpeechOptions
             {
-                VoiceName = string.IsNullOrWhiteSpace(selectedVoice) ? null : selectedVoice,
+                VoiceId = automatic ? null : selectedVoiceId,
+                // The language only chooses the voice when none is picked.
+                Language = automatic && !string.IsNullOrWhiteSpace(language) ? language.Trim() : null,
                 Rate = rate,
                 Pitch = pitch,
                 Volume = volume,
                 Queue = false
             };
 
-            await Speech.SpeakAsync(text, options);
+            await Speech.SpeakAsync(text, options, lifetime.Token);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {
-            Console.WriteLine("Error {0}", ex.Message);
-        }
-        finally
-        {
-            StateHasChanged();
+            errorMessage = $"Speak failed: {ex.Message}";
         }
     }
 
@@ -243,16 +285,62 @@
     {
         try
         {
-            await Speech.CancelAsync();
+            await Speech.CancelAsync(lifetime.Token);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {
-            Console.WriteLine("Error {0}", ex.Message);
+            errorMessage = $"Stop failed: {ex.Message}";
+        }
+    }
+
+    private async Task PreloadAsync()
+    {
+        var id = selectedVoiceId;
+        var name = voices.FirstOrDefault(v => v.Id == id)?.Name ?? id;
+        isPreloading = true;
+        errorMessage = null;
+        statusMessage = $"Loading {name}...";
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            await Piper.PreloadAsync(id, lifetime.Token);
+            preloaded.Add(id);
+            statusMessage = $"{name} is ready (model loaded in {watch.ElapsedMilliseconds} ms).";
+        }
+        catch (Exception ex) when (!lifetime.IsCancellationRequested)
+        {
+            statusMessage = null;
+            errorMessage = $"Preload failed: {ex.Message}";
         }
         finally
         {
-            StateHasChanged();
+            isPreloading = false;
         }
+    }
+
+    /// <summary>
+    ///     Loads the Piper voice for a language in the background (what an app would do at startup
+    ///     for the voice it is going to use), so its first sentence doesn't wait for the model.
+    /// </summary>
+    private async Task PreloadForLanguageAsync(string tag)
+    {
+        static string Primary(string t) => t.Replace('_', '-').Split('-')[0].ToLowerInvariant();
+        var voice = voices.FirstOrDefault(v => v.Engine == "piper" && Primary(v.LanguageTag) == Primary(tag));
+        if (voice is null || !preloaded.Add(voice.Id))
+            return;
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            await Piper.PreloadAsync(voice.Id, lifetime.Token);
+            statusMessage = $"{voice.Name} is ready (model loaded in {watch.ElapsedMilliseconds} ms).";
+        }
+        catch (Exception ex) when (!lifetime.IsCancellationRequested)
+        {
+            preloaded.Remove(voice.Id);
+            statusMessage = $"Could not preload {voice.Name}: {ex.Message}";
+        }
+        if (!lifetime.IsCancellationRequested)
+            StateHasChanged();
     }
 
     private async Task LoadVoicesAsync()
@@ -263,32 +351,65 @@
             isLoadingVoices = true;
             StateHasChanged();
 
-            voices.Clear();
-
-            // GetVoicesAsync now properly waits for browser voices to load
-            var loadedVoices = await Speech.GetVoicesAsync();
-
-            if (loadedVoices.Count == 0)
-            {
+            // Not cached: every call reads the live list (engines may register late).
+            voices = (await Speech.GetVoicesAsync(lifetime.Token)).ToList();
+            if (voices.Count == 0)
                 errorMessage = "No voices found. This may be a browser issue. Try refreshing the page.";
-            }
-            else
-            {
-                voices.AddRange(loadedVoices);
-            }
+            else if (selectedVoiceId != "" && voices.All(v => v.Id != selectedVoiceId))
+                selectedVoiceId = "";
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {
             errorMessage = $"Error loading voices: {ex.Message}";
         }
         finally
         {
             isLoadingVoices = false;
-            StateHasChanged();
+            if (!lifetime.IsCancellationRequested)
+                StateHasChanged();
         }
     }
+
+    /// <summary>
+    ///     Browsers may list some voices later (cloud voices, or engines that finish
+    ///     loading after the page): re-read the list for a few seconds after the first load.
+    /// </summary>
+    private async Task WatchLateVoicesAsync(CancellationToken ct)
+    {
+        try
+        {
+            var unchanged = 0;
+            for (var i = 0; i < 10 && unchanged < 3; i++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), ct);
+                if (isLoadingVoices)
+                    continue;
+                var latest = (await Speech.GetVoicesAsync(ct)).ToList();
+                // An empty list here means a failed read (GetVoicesAsync swallows errors): keep what we have.
+                if (latest.Count == 0 || latest.Select(v => v.Id).SequenceEqual(voices.Select(v => v.Id)))
+                {
+                    unchanged++;
+                    continue;
+                }
+                unchanged = 0;
+                voices = latest;
+                StateHasChanged();
+            }
+        }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            // The page was left.
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is gone.
+        }
+    }
+
     public void Dispose()
     {
-        Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
+        lifetime.Cancel();
+        if (subscribed)
+            Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
     }
 }

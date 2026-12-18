@@ -1,14 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
+    <!--
+      The example app: the library (with its Piper engine) and both voice
+      packages straight from this repository. It also holds the automatic test
+      for OBS, Chrome, Edge and Firefox (/obs). See README.md.
+      The first build downloads the voices (Node.js + huggingface.co) and the
+      Piper runtime (npm); later builds work offline.
+    -->
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
         <RootNamespace>CleanSpeech</RootNamespace>
+        <IsPackable>false</IsPackable>
     </PropertyGroup>
 
     <ItemGroup>
-      <PackageReference Include="BlazorSpeech" Version="1.0.4" />
+        <ProjectReference Include="..\BlazorSpeechLibrary\BlazorSpeechLibrary.csproj" />
+        <ProjectReference Include="..\voices\cs_CZ-jirka-medium\BlazorSpeech.Voice.cs_CZ-jirka-medium.csproj" />
+        <ProjectReference Include="..\voices\en_US-ljspeech-medium\BlazorSpeech.Voice.en_US-ljspeech-medium.csproj" />
     </ItemGroup>
+
+    <ItemGroup>
+        <!-- Result files of the OBS test (/obs) from local runs -->
+        <Content Remove="obs-test-results\**" />
+        <None Remove="obs-test-results\**" />
+    </ItemGroup>
+
 </Project>

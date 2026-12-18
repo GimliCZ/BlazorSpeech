@@ -1,8 +1,8 @@
 # BlazorSpeech voice packages
 
 Each folder here builds one NuGet package, `BlazorSpeech.Voice.<piper key>`,
-that ships one [Piper](https://github.com/rhasspy/piper) voice for the
-`BlazorSpeech.Piper` engine. A package contains:
+that ships one [Piper](https://github.com/rhasspy/piper) voice for the Piper
+engine built into `BlazorSpeech`. A package contains:
 
 - `wwwroot/voice/<key>.onnx`, `<key>.onnx.json`, `MODEL_CARD`: the voice, served
   by the app at `_content/BlazorSpeech.Voice.<key>/voice/`;
@@ -11,8 +11,8 @@ that ships one [Piper](https://github.com/rhasspy/piper) voice for the
   that registers the voice when Blazor starts;
 - `LICENSE.md`: `VOICE-LICENSE.md` followed by the voice's `MODEL_CARD`.
 
-Using a package needs nothing but the package reference; see
-[BlazorSpeechPiper/README.md](../BlazorSpeechPiper/README.md).
+Using a package needs nothing but the package reference; see "Offline voices
+(Piper)" in the [main README](../README.md).
 
 ## Building
 
@@ -23,15 +23,17 @@ repository's `voices.json`. This happens only at build time, on the build
 machine; the browser always loads the files from the app's own origin.
 
 Requirements: .NET 10 SDK, **Node.js 18+** on the PATH (plus npm, for the
-engine's own vendor files), and access to `huggingface.co` the first time.
+library's Piper runtime), and access to `huggingface.co` the first time.
 
 ```sh
 dotnet build voices/BlazorSpeech.Voices.sln -c Release
 dotnet pack  voices/BlazorSpeech.Voices.sln -c Release -o artifacts
 ```
 
-The voice projects are deliberately not in `BlazorSpeech.sln`, so building the
-library does not download about 120 MB of voices.
+The library itself does not depend on any voice, so building
+`BlazorSpeechLibrary` alone downloads none. The example app references both
+voices, so building it (or the whole `BlazorSpeech.sln`) downloads about
+120 MB of voices on the first build.
 
 - Every build checks the files against `voice.lock.json` (offline; a file is
   re-hashed only when its size or modification time changed) and downloads

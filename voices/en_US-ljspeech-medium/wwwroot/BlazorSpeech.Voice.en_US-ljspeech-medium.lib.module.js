@@ -1,6 +1,6 @@
 // Registers the Piper voice "en_US-ljspeech-medium" with BlazorSpeech when Blazor starts
 // (Blazor JS initializer). Outside Blazor, import this module and call register().
-import { addPiperVoice } from "../BlazorSpeech.Piper/piper-provider.js";
+import { addPiperVoice } from "../BlazorSpeech/BlazorSpeechLibrary/piper/piper-provider.js";
 
 const files = new URL("./voice/", import.meta.url);
 let registered = false;

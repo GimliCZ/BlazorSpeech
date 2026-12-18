@@ -30,6 +30,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="$(MSBuildThisFileDirectory)..\BlazorSpeechPiper\BlazorSpeechPiper.csproj" />
+        <ProjectReference Include="$(MSBuildThisFileDirectory)..\BlazorSpeechLibrary\BlazorSpeechLibrary.csproj" />
     </ItemGroup>
 </Project>

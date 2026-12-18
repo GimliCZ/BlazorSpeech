@@ -1,5 +1,5 @@
-// Copies the browser runtimes BlazorSpeech.Piper ships from node_modules into
-// wwwroot/vendor. Run `npm ci` first (the .csproj does both automatically when
+// Copies the browser runtimes of BlazorSpeech's Piper engine from node_modules
+// into wwwroot/BlazorSpeechLibrary/piper/vendor. Run `npm ci` first (the .csproj does both automatically when
 // the files are missing). Nothing here is downloaded at runtime: the browser
 // loads these files from the app's own origin.
 import { createHash } from "node:crypto";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const modules = join(root, "node_modules");
-const vendor = join(root, "wwwroot", "vendor");
+const vendor = join(root, "wwwroot", "BlazorSpeechLibrary", "piper", "vendor");
 
 const version = pkg => JSON.parse(readFileSync(join(modules, pkg, "package.json"), "utf8")).version;
 const sha256 = file => createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -54,4 +54,4 @@ for (const f of files) {
     if (!existsSync(f))
         throw new Error(`missing ${f}`);
 }
-console.log(`BlazorSpeech.Piper: copied ${files.length} vendor files to wwwroot/vendor`);
+console.log(`BlazorSpeech: copied ${files.length} Piper runtime files to wwwroot/BlazorSpeechLibrary/piper/vendor`);

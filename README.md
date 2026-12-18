@@ -25,7 +25,9 @@ provides simple JavaScript interop for working with browser `SpeechSynthesis` AP
 
 - Automatic detection of available speech voices
 - Voice loading that never hangs, even where the browser has no voices (OBS, Linux)
-- Pluggable engines: browser/OS voices plus your own (e.g. bundled offline voices)
+- Built-in offline Piper engine (WebAssembly, no network at runtime): the same voice
+  on every OS and browser, OBS included; voices come as `BlazorSpeech.Voice.*` packages
+- Pluggable engines: browser/OS voices, Piper, or your own
 - Simple integration with Blazor projects
 - Includes `cleanspeech.js` for easy JS interop
 
@@ -167,15 +169,104 @@ providers can be registered before or after the library is first used. The
 provider contract is documented at the top of `cleanspeech.js`.
 
 ### Offline voices (Piper)
-The optional `BlazorSpeech.Piper` package adds a Piper engine that runs fully
-in the browser (WebAssembly, no network at runtime), for places where the
-browser's own voices are missing or limited, such as an OBS browser source.
-Voices come as separate packages (`BlazorSpeech.Voice.cs_CZ-jirka-medium`,
-`BlazorSpeech.Voice.en_US-ljspeech-medium`, ...) that register themselves.
-See [BlazorSpeechPiper/README.md](BlazorSpeechPiper/README.md) and
-[voices/README.md](voices/README.md). To try it in OBS or a browser, run the
-test app in [tests/ObsTest](tests/ObsTest/README.md).
+BlazorSpeech has a built-in [Piper](https://github.com/rhasspy/piper) engine
+that runs entirely in the browser: espeak-ng (phonemes) and ONNX Runtime Web
+(inference) are compiled to WebAssembly and run in a Web Worker. Every file is
+served by your app, so nothing is downloaded from the internet at runtime. That
+makes it usable where the browser's own voices are missing or limited, such as
+an OBS browser source, and the voice sounds the same on every OS and browser.
+
+The engine needs no setup; it only needs voices. Each voice is a separate
+package that registers itself when Blazor starts (a Blazor JS initializer):
+```
+dotnet add package BlazorSpeech.Voice.cs_CZ-jirka-medium
+dotnet add package BlazorSpeech.Voice.en_US-ljspeech-medium
+```
+The voice then appears in `GetVoicesAsync()` with `Engine == "piper"` and
+`Id == "piper:cs_CZ-jirka-medium"`. Speak with it like any other voice
+(`SpeechOptions.VoiceId`), or let `SpeechOptions.Language` pick it.
+
+A model is loaded on first use (a medium voice is about 60 MB, so the first
+sentence waits for it). To load it in advance, use `IPiperVoices`, which
+`AddBlazorSpeech()` registers:
+```razor
+@inject BlazorSpeech.Interfaces.IPiperVoices PiperVoices
+
+await PiperVoices.PreloadAsync("piper:cs_CZ-jirka-medium");
+```
+Text is split into sentences, and the first sentence plays while the rest is
+still being synthesized.
+
+Outside Blazor's startup scripts (`blazor.web.js`, `blazor.server.js`,
+`blazor.webassembly.js`), import a voice package's module and call `register()`:
+`import("/_content/BlazorSpeech.Voice.cs_CZ-jirka-medium/BlazorSpeech.Voice.cs_CZ-jirka-medium.lib.module.js").then(m => m.register())`.
+How voice packages are built, and how to add another voice:
+[voices/README.md](voices/README.md).
+
+#### Your own voice files
+Serve a Piper voice (`.onnx` + `.onnx.json`) from your app, for example from
+`wwwroot/voices/`, and add it once on the page:
+```js
+import { addPiperVoice } from "/_content/BlazorSpeech/BlazorSpeechLibrary/piper/piper-provider.js";
+
+addPiperVoice({
+    key: "cs_CZ-jirka-medium",
+    name: "Jirka (Piper)",
+    lang: "cs-CZ",
+    modelUrl: "/voices/cs_CZ-jirka-medium.onnx",
+    configUrl: "/voices/cs_CZ-jirka-medium.onnx.json",
+    preload: true
+});
+```
+Voice URLs must be on the app's own origin (cross-origin URLs are rejected).
+`configurePiper({ maxLoadedModels })` limits how many models stay in memory
+(default 2; a model takes roughly 20–120 MB). It can be called at any time,
+also after voice packages have added their voices; idle models above the limit
+are unloaded right away.
+
+#### Audio and autoplay
+Piper plays through Web Audio, so in OBS it shows up in the audio mixer of the
+browser source (with **Control audio via OBS**). The browser's own voices are
+spoken by the OS outside the browser and don't. OBS browser sources may play
+without user interaction; a normal browser tab needs one click on the page
+first (the browser's autoplay policy). Until then a Piper utterance fails after
+about 1.5 s with the error `not-allowed`, like the browser's own voices.
+
+#### Options mapping
+- `Rate` changes Piper's speaking tempo (pitch unchanged).
+- `Pitch` is approximated: audio is played faster/slower and synthesized
+  longer/shorter so the tempo stays the same.
+- `Volume` is applied as gain.
+
+#### Licenses
+BlazorSpeech is GPL-3.0-only. The bundled runtimes and their licenses are
+listed in [THIRD-PARTY-NOTICES.md](BlazorSpeechLibrary/THIRD-PARTY-NOTICES.md).
+Piper voices have their own licenses (see each voice's `MODEL_CARD`, which
+voice packages include in their package license); check them before shipping
+a voice. Some allow non-commercial use only.
+
+### Example app
+[BlazorSpeechExample](BlazorSpeechExample/README.md) uses the library and both
+voices straight from this repository: a player for every voice at `/`, and an
+automatic test for OBS, Chrome, Edge and Firefox at `/obs`.
+```
+dotnet run --project BlazorSpeechExample
+```
+
+### Building from source
+Needs the .NET 10 SDK and **Node.js 18+ with npm**. The Piper runtime
+(`wwwroot/BlazorSpeechLibrary/piper/vendor`, about 33 MB of WebAssembly and
+espeak-ng data) is not committed: the first `dotnet build` copies it from the
+npm packages pinned in `BlazorSpeechLibrary/package.json`. To refresh it by
+hand: `npm ci && npm run vendor` in `BlazorSpeechLibrary`. The example also
+downloads its two voices from Hugging Face on its first build (see
+[voices/README.md](voices/README.md)).
 
 ### Warning
-For Firefox users its recommended to increase message size of RSignal to 2MB
-
+Blazor Server sends the voice list from the browser in one SignalR message.
+Edge (250+ voices) and Firefox can exceed SignalR's 32 KB default, so raise it:
+```cs
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents()
+    .AddHubOptions(o => o.MaximumReceiveMessageSize = 2 * 1024 * 1024);
+```

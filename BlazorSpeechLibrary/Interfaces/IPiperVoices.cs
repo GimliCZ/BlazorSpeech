@@ -1,8 +1,9 @@
-namespace BlazorSpeech.Piper;
+namespace BlazorSpeech.Interfaces;
 
 /// <summary>
-///     Controls the offline Piper engine from .NET. Voices themselves are added by
-///     voice packages (BlazorSpeech.Voice.*) or from JavaScript (addPiperVoice).
+///     Controls the offline Piper engine that is part of BlazorSpeech. Voices
+///     themselves are added by voice packages (BlazorSpeech.Voice.*) or from
+///     JavaScript (addPiperVoice).
 /// </summary>
 public interface IPiperVoices : IAsyncDisposable
 {

@@ -5,13 +5,9 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.cs_CZ-jirka-medium", "cs_CZ-jirka-medium\BlazorSpeech.Voice.cs_CZ-jirka-medium.csproj", "{3088F583-AD03-443C-A7E0-A358D6F997CF}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeechPiper", "..\BlazorSpeechPiper\BlazorSpeechPiper.csproj", "{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeechLibrary", "..\BlazorSpeechLibrary\BlazorSpeechLibrary.csproj", "{6D616EA4-D32B-4145-8176-1929A52411E5}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-ljspeech-medium", "en_US-ljspeech-medium\BlazorSpeech.Voice.en_US-ljspeech-medium.csproj", "{505D9291-8531-45D1-97D2-8F8AB9A51FA1}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.ObsTest", "..\tests\ObsTest\BlazorSpeech.ObsTest.csproj", "{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -35,18 +31,6 @@ Global
 		{3088F583-AD03-443C-A7E0-A358D6F997CF}.Release|x64.Build.0 = Release|Any CPU
 		{3088F583-AD03-443C-A7E0-A358D6F997CF}.Release|x86.ActiveCfg = Release|Any CPU
 		{3088F583-AD03-443C-A7E0-A358D6F997CF}.Release|x86.Build.0 = Release|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Debug|x64.Build.0 = Debug|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Debug|x86.Build.0 = Debug|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Release|Any CPU.Build.0 = Release|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Release|x64.ActiveCfg = Release|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Release|x64.Build.0 = Release|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Release|x86.ActiveCfg = Release|Any CPU
-		{C16EE033-D5F6-4B54-BB97-401E4A3CCA5A}.Release|x86.Build.0 = Release|Any CPU
 		{6D616EA4-D32B-4145-8176-1929A52411E5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{6D616EA4-D32B-4145-8176-1929A52411E5}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{6D616EA4-D32B-4145-8176-1929A52411E5}.Debug|x64.ActiveCfg = Debug|Any CPU
@@ -71,18 +55,6 @@ Global
 		{505D9291-8531-45D1-97D2-8F8AB9A51FA1}.Release|x64.Build.0 = Release|Any CPU
 		{505D9291-8531-45D1-97D2-8F8AB9A51FA1}.Release|x86.ActiveCfg = Release|Any CPU
 		{505D9291-8531-45D1-97D2-8F8AB9A51FA1}.Release|x86.Build.0 = Release|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Debug|x64.Build.0 = Debug|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Debug|x86.Build.0 = Debug|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Release|Any CPU.Build.0 = Release|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Release|x64.ActiveCfg = Release|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Release|x64.Build.0 = Release|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Release|x86.ActiveCfg = Release|Any CPU
-		{4FEF4A7D-E373-4604-AAEF-B942FB8F8F47}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
