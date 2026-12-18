@@ -34,6 +34,8 @@
 
 /** How long speak()/getVoices() wait for a provider to report voices. */
 const VOICE_INIT_TIMEOUT_MS = 3000;
+/** Interval of the pause/resume that keeps Chrome's Google voices from stalling. */
+const KEEP_ALIVE_MS = 14000;
 
 const NATIVE_ID = "native";
 const CONTROLLER_KEY = Symbol.for("BlazorSpeech.controller");
@@ -67,6 +69,10 @@ class NativeProvider {
         this._utterance = null;
         this._voicesChangedHandler = null;
         this._initPromise = null;
+        /** @type {ReturnType<typeof setInterval> | null} */
+        this._keepAlive = null;
+        /** Paused by the app (tracked here: speechSynthesis.paused is not reliable everywhere). */
+        this._paused = false;
         /** @type {(() => void) | null} */
         this.onvoiceschanged = null;
     }
@@ -131,13 +137,20 @@ class NativeProvider {
             u.pitch = item.pitch;
         if (typeof item.volume === "number")
             u.volume = item.volume;
-        if (voice) {
-            const native = this.voices.find(v => v.voiceURI === voice.voiceUri);
-            if (native)
-                u.voice = native;
-        }
+        const native = voice ? this.voices.find(v => v.voiceURI === voice.voiceUri) : undefined;
+        if (native)
+            u.voice = native;
+        // Chrome's Google voices (network) stall on long text: speech stops while
+        // speechSynthesis.speaking stays true (Chromium bug 332002367). Pausing
+        // and resuming every 14 s keeps them going.
+        const spoken = native ?? this.voices.find(v => v.default);
+        const keepAlive = !!spoken && spoken.localService === false && /^Google\b/.test(spoken.name ?? "");
 
-        u.onstart = () => handlers.onstart();
+        u.onstart = () => {
+            if (keepAlive && this._utterance === u)
+                this._startKeepAlive();
+            handlers.onstart();
+        };
         u.onend = () => {
             this._release(u);
             handlers.onend();
@@ -148,20 +161,24 @@ class NativeProvider {
         };
 
         this._utterance = u;
+        this._paused = false;
         this.synth.speak(u);
     }
 
     cancel() {
         if (this._utterance)
             this._release(this._utterance);
+        this._stopKeepAlive();
         this.synth?.cancel();
     }
 
     pause() {
+        this._paused = true;
         this.synth?.pause();
     }
 
     resume() {
+        this._paused = false;
         this.synth?.resume();
     }
 
@@ -179,8 +196,29 @@ class NativeProvider {
         u.onstart = null;
         u.onend = null;
         u.onerror = null;
-        if (this._utterance === u)
+        if (this._utterance === u) {
             this._utterance = null;
+            this._stopKeepAlive();
+        }
+    }
+
+    _startKeepAlive() {
+        this._stopKeepAlive();
+        this._keepAlive = setInterval(() => {
+            const synth = this.synth;
+            // Not while paused by the app: resume() would undo its pause.
+            if (synth?.speaking && !this._paused && !synth.paused) {
+                synth.pause();
+                synth.resume();
+            }
+        }, KEEP_ALIVE_MS);
+    }
+
+    _stopKeepAlive() {
+        if (this._keepAlive !== null) {
+            clearInterval(this._keepAlive);
+            this._keepAlive = null;
+        }
     }
 }
 
@@ -356,15 +394,15 @@ class SpeechController {
      * Resolve which voice (and thus which provider) speaks an item.
      * Order: exact id → exact name → language → default voice.
      * Bundled engines (e.g. Piper) win over the browser's own voices, so the
-     * same voice speaks on every OS and browser; the browser's voices are the
-     * fallback, also at runtime when a bundled engine fails. Language: bundled
-     * exact tag, bundled primary subtag, then native exact, native primary.
-     * null means "native engine, its default voice".
+     * same voice speaks on every OS and browser; then the browser's cloud
+     * voices, then its local (system) ones. The same order is the fallback at
+     * runtime when a voice fails (see _failover). Language: bundled exact tag,
+     * bundled primary subtag, then native exact, native primary (cloud before
+     * local within each). null means "native engine, its default voice".
      */
     _resolveVoice(item) {
-        const all = this._allVoices();
-        // A retry after a bundled engine failed (see _next) uses the browser's voices only.
-        const voices = item.nativeFallback ? all.filter(v => v.engine === NATIVE_ID) : all;
+        // A retry after a failure (see _failover) skips the voices that already failed.
+        const voices = this._allVoices().filter(v => usable(v, item.skip));
 
         if (item.voiceId) {
             const v = voices.find(x => x.id === item.voiceId);
@@ -386,8 +424,8 @@ class SpeechController {
             const native = voices.filter(v => v.engine === NATIVE_ID);
             const v = pickByLang(bundled, item.lang, true)
                 ?? pickByLang(bundled, item.lang, false)
-                ?? pickByLang(native, item.lang, true)
-                ?? pickByLang(native, item.lang, false);
+                ?? pickByLang(native, item.lang, true, true)
+                ?? pickByLang(native, item.lang, false, true);
             if (v)
                 return v;
         }
@@ -396,30 +434,55 @@ class SpeechController {
     }
 
     /**
-     * Default voice: a bundled voice marked as default, else a bundled voice
-     * for the browser's languages (in their order of preference), else the
-     * browser's own default voice. The first bundled voice only when the
-     * browser has no voices at all (OBS on Linux).
+     * Default voice: a bundled voice marked as default, else a voice for the
+     * browser's languages, in their order of preference: for each language a
+     * bundled voice, else one of the browser's voices (cloud before local),
+     * so the user's first language wins over the engine. Else the browser's
+     * own default voice. The first bundled voice only when the browser has no
+     * voices at all (OBS on Linux).
      */
     _defaultVoice(voices) {
         const bundled = voices.filter(v => v.engine !== NATIVE_ID);
-        if (bundled.length === 0)
-            return null;
+        const native = voices.filter(v => v.engine === NATIVE_ID);
         const marked = bundled.find(v => v.isDefault);
         if (marked)
             return marked;
-        const nav = globalThis.navigator;
-        const languages = nav?.languages?.length ? [...nav.languages] : [nav?.language].filter(Boolean);
-        for (const lang of languages) {
-            const v = pickByLang(bundled, lang, true) ?? pickByLang(bundled, lang, false);
+        for (const lang of browserLanguages()) {
+            const v = pickByLang(bundled, lang, true)
+                ?? pickByLang(bundled, lang, false)
+                ?? pickByLang(native, lang, true, true)
+                ?? pickByLang(native, lang, false, true);
             if (v)
                 return v;
         }
-        // No bundled voice speaks the user's language: the browser's default
-        // voice is the better guess, if the browser has any.
-        if (voices.some(v => v.engine === NATIVE_ID))
+        // Nothing speaks the user's languages: the browser's default voice is
+        // the better guess, if the browser has any.
+        if (native.length > 0)
             return null;
-        return bundled[0];
+        return bundled[0] ?? null;
+    }
+
+    /**
+     * The retry after `voice` (of `engine`) failed before anything was heard:
+     * the next voice in the order bundled → cloud → local, in the same
+     * language. null when no such voice is left: a voice in another language
+     * would read the text wrong, so the item is dropped instead.
+     */
+    _failover(item, voice, engine) {
+        const skip = item.skip ?? { engines: [], cloud: false };
+        let next;
+        if (engine !== NATIVE_ID)
+            next = { engines: [...skip.engines, engine], cloud: skip.cloud };
+        else if (voice?.isLocalService === false && !skip.cloud)
+            next = { engines: skip.engines, cloud: true };
+        else
+            return null;   // a local (or the default) browser voice failed: nothing better is left
+
+        const lang = (item.lang ?? voice?.lang)?.replaceAll("_", "-") || undefined;
+        const others = this._allVoices().filter(v => usable(v, next));
+        if (!(lang ? pickByLang(others, lang, false) : others[0]))
+            return null;
+        return { ...item, lang, voice: undefined, voiceId: undefined, skip: next };
     }
 
     /* ---------- speech ---------- */
@@ -512,18 +575,20 @@ class SpeechController {
                     return;
                 const stopped = err === "interrupted" || err === "canceled";
                 if (!stopped)
-                    console.error(`CLEAN SPEECH: '${provider.id}' failed to speak:`, err);
+                    console.error(`CLEAN SPEECH: '${voice?.name ?? provider.id}' failed to speak:`, err);
                 this._current = null;
-                // A bundled engine failed before anything was heard (missing model,
-                // blocked worker, Web Audio blocked until a click, ...): let the
-                // browser's own voice say it instead, once. Where the browser blocks
-                // its own voice too, that try fails with its own error. Not for a
-                // voice the app asked for by id/name, not after part of the text was
-                // heard (it would be repeated), and not while paused.
-                if (!stopped && automatic && !current.started && !this._paused && provider.id !== NATIVE_ID &&
-                    !item.nativeFallback && this._allVoices().some(v => v.engine === NATIVE_ID)) {
-                    console.warn("CLEAN SPEECH: using the browser's own voice instead.");
-                    this.queue.unshift({ ...item, nativeFallback: true });
+                // The voice failed before anything was heard (a bundled engine's
+                // missing model or blocked Web Audio, a cloud voice offline, ...):
+                // the next voice in the same language says it instead. Where the
+                // browser blocks that one too, it fails with its own error. Not for
+                // a voice the app asked for by id/name, not after part of the text
+                // was heard (it would be repeated), and not while paused.
+                const retry = !stopped && automatic && !current.started && !this._paused
+                    ? this._failover(item, voice, provider.id)
+                    : null;
+                if (retry) {
+                    console.warn("CLEAN SPEECH: trying the next voice in the same language.");
+                    this.queue.unshift(retry);
                 }
                 this._next();
             }
@@ -685,17 +750,35 @@ function delay(ms) {
 
 /**
  * Best voice for a BCP-47 tag. exact=true matches the full tag only,
- * exact=false matches the primary language subtag. Default voices win ties.
+ * exact=false matches the primary language subtag. cloudFirst=true puts
+ * cloud voices (isLocalService === false) before local ones; default voices
+ * win the remaining ties.
  */
-function pickByLang(voices, lang, exact) {
+function pickByLang(voices, lang, exact, cloudFirst = false) {
     const norm = s => (s ?? "").replaceAll("_", "-").toLowerCase();
     const want = norm(lang);
     const primary = want.split("-")[0];
     const matches = exact
         ? voices.filter(v => norm(v.lang) === want)
         : voices.filter(v => norm(v.lang).split("-")[0] === primary);
-    matches.sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault));
+    const local = v => Number(v.isLocalService !== false);
+    matches.sort((a, b) => (cloudFirst ? local(a) - local(b) : 0) || Number(!!b.isDefault) - Number(!!a.isDefault));
     return matches[0] ?? null;
+}
+
+/** Whether a retry (see SpeechController._failover) may still use this voice. */
+function usable(voice, skip) {
+    if (!skip)
+        return true;
+    if (skip.engines.includes(voice.engine))
+        return false;
+    return !(skip.cloud && voice.engine === NATIVE_ID && voice.isLocalService === false);
+}
+
+/** The browser's languages in order of preference (BCP-47 tags). */
+function browserLanguages() {
+    const nav = globalThis.navigator;
+    return nav?.languages?.length ? [...nav.languages] : [nav?.language].filter(Boolean);
 }
 
 /** Shared controller (one per page, also across .js/.min.js module instances). */

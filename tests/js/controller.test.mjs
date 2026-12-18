@@ -1,6 +1,7 @@
 // Controller tests for cleanspeech.js / cleanspeech.min.js with a mocked speechSynthesis.
 // Run: node tests/js/controller.test.mjs   (Node 18+; no dependencies)
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 const dir = new URL("../../BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary", import.meta.url).href;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -8,13 +9,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let nativeVoices = [];
 const listeners = {};
 let current = null; let log = [];
+let nativeFail = null;        // u => error code for an utterance that fails before it starts, or null
+let nativeEndless = false;    // true: utterances never end by themselves (long text)
+const synthCalls = [];        // pause/resume calls that reach speechSynthesis
 globalThis.window = { speechSynthesis: {
   getVoices: () => nativeVoices,
   addEventListener: (e, f) => (listeners[e] ??= []).push(f),
   removeEventListener: (e, f) => { listeners[e] = (listeners[e] ?? []).filter(x => x !== f); },
-  speak(u) { current = u; log.push("native:" + u.text + (u.voice ? "@" + u.voice.name : "")); setTimeout(() => { u.onstart?.(); setTimeout(() => { if (current === u) { current = null; u.onend?.(); } }, 20); }, 1); },
+  speak(u) {
+    current = u; log.push("native:" + u.text + (u.voice ? "@" + u.voice.name : ""));
+    const fail = nativeFail?.(u);
+    if (fail) { setTimeout(() => { if (current === u) { current = null; u.onerror?.({ error: fail }); } }, 1); return; }
+    setTimeout(() => { u.onstart?.(); if (!nativeEndless) setTimeout(() => { if (current === u) { current = null; u.onend?.(); } }, 20); }, 1);
+  },
   cancel() { const u = current; current = null; u?.onerror?.({ error: "interrupted" }); },
-  pause() {}, resume() {} } };
+  get speaking() { return current !== null; },
+  paused: false,
+  pause() { synthCalls.push("pause"); }, resume() { synthCalls.push("resume"); } } };
 globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
 
 function fakeProvider(id, voices, opts = {}) {
@@ -205,6 +216,109 @@ try {
     await sleep(80);
     assert.deepEqual(log, ["flaky:n2"], "no fallback without browser voices");
     assert.equal(A.getSpeaking(), false);
+
+    // 12) order among the browser's voices: cloud before local, an exact tag before cloud
+    const nv = (name, lang, cloud, isDefault = false) => ({ name, lang, voiceURI: name, default: isDefault, localService: !cloud });
+    A.dispose();
+    nativeVoices = [
+        nv("Filip", "sk-SK", false, true), nv("Laura Online", "sk-SK", true),
+        nv("Sabina", "es-MX", false), nv("Elvira Online", "es-ES", true),
+        nv("Helia", "pt-PT", false), nv("Raquel Online", "pt-PT", true),
+        nv("Noemi Online", "hu-HU", true)];
+    listeners.voiceschanged.forEach(f => f());
+    log = [];
+    await A.speak({ text: "o1", lang: "sk-SK" });
+    await sleep(60);
+    assert.deepEqual(log, ["native:o1@Laura Online"], "cloud voice before the local (even default) one");
+    log = [];
+    await A.speak({ text: "o2", lang: "es-MX" });
+    await sleep(60);
+    assert.deepEqual(log, ["native:o2@Sabina"], "an exact local match beats a cloud voice of another region");
+    assert.deepEqual((await A.getVoices()).filter(v => v.engine === "native").length, 7);
+
+    // 13) default by the browser's languages also reaches the browser's voices, cloud first
+    setNavigator({ language: "sk-SK", languages: ["sk-SK", "en-US"] });
+    log = [];
+    await A.speak({ text: "o3" });
+    await sleep(60);
+    assert.deepEqual(log, ["native:o3@Laura Online"], "the first browser language wins over the engine: its cloud voice, not English Piper");
+    setNavigator({ language: "en-US", languages: ["en-US"] });
+    log = [];
+    await A.speak({ text: "o4" });
+    await sleep(60);
+    assert.deepEqual(log, ["eng:o4@en"], "a bundled voice for the browser language still comes first");
+
+    // 14) runtime chain in the same language: bundled → cloud → local
+    nativeFail = u => u.voice?.localService === false ? "network" : null;   // offline: cloud voices fail
+    log = [];
+    await A.speak({ text: "c1", lang: "pt-PT" });
+    await sleep(120);
+    assert.deepEqual(log, ["flaky:c1", "native:c1@Raquel Online", "native:c1@Helia"], "bundled → cloud → local");
+    log = [];
+    await A.speak({ text: "c2", lang: "sk-SK" });
+    await sleep(120);
+    assert.deepEqual(log, ["native:c2@Laura Online", "native:c2@Filip"], "cloud offline → local voice");
+    log = [];
+    await A.speak({ text: "c3", lang: "hu-HU" });
+    await sleep(120);
+    assert.deepEqual(log, ["native:c3@Noemi Online"], "no voice left in the language → no retry in another language");
+    assert.equal(A.getSpeaking(), false);
+    log = [];
+    await A.speak({ text: "c4", voiceId: "native:Laura Online" });
+    await sleep(120);
+    assert.deepEqual(log, ["native:c4@Laura Online"], "no retry for a voice asked for by id");
+    nativeFail = () => "synthesis-failed";                                    // every browser voice fails
+    log = [];
+    await A.speak({ text: "c5", lang: "pt-PT" });
+    await sleep(120);
+    assert.deepEqual(log, ["flaky:c5", "native:c5@Raquel Online", "native:c5@Helia"], "the chain ends after the local voice");
+    assert.equal(A.getSpeaking(), false);
+    nativeFail = null;
+
+    // 15) keep-alive for Chrome's Google voices: pause/resume every 14 s while speaking, not while paused
+    A.dispose();
+    nativeVoices = [nv("Google US English", "en-US", true), nv("Microsoft David", "en-US", false, true)];
+    listeners.voiceschanged.forEach(f => f());
+    nativeEndless = true;
+    mock.timers.enable({ apis: ["setInterval"] });
+    try {
+        synthCalls.length = 0;
+        await A.speak({ text: "k1", voiceId: "native:Google US English" });
+        await sleep(20);                                   // onstart (real setTimeout)
+        mock.timers.tick(14000);
+        assert.deepEqual(synthCalls, ["pause", "resume"], "keep-alive after 14 s");
+        A.pause();
+        synthCalls.length = 0;
+        mock.timers.tick(28000);
+        assert.deepEqual(synthCalls, [], "no keep-alive while the app paused");
+        A.resume();
+        synthCalls.length = 0;
+        mock.timers.tick(14000);
+        assert.deepEqual(synthCalls, ["pause", "resume"], "keep-alive again after resume");
+        A.cancel();
+        synthCalls.length = 0;
+        mock.timers.tick(28000);
+        assert.deepEqual(synthCalls, [], "keep-alive stops with the utterance");
+        await A.speak({ text: "k2", voiceId: "native:Microsoft David" });
+        await sleep(20);
+        mock.timers.tick(28000);
+        assert.deepEqual(synthCalls, [], "no keep-alive for other voices");
+        A.cancel();
+        // A Google utterance that ends by itself must not leave its keep-alive running for the next voice.
+        nativeEndless = false;
+        await A.speak({ text: "k3", voiceId: "native:Google US English" });
+        await sleep(60);                                   // started and ended
+        nativeEndless = true;
+        await A.speak({ text: "k4", voiceId: "native:Microsoft David", queue: true });   // queued: no cancel in between
+        await sleep(20);
+        synthCalls.length = 0;
+        mock.timers.tick(28000);
+        assert.deepEqual(synthCalls, [], "keep-alive stops when the utterance ends");
+        A.cancel();
+    } finally {
+        mock.timers.reset();
+        nativeEndless = false;
+    }
 } finally {
     if (realNavigator)
         Object.defineProperty(globalThis, "navigator", realNavigator);

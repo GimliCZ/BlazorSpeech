@@ -191,8 +191,9 @@
 
     /// <summary>
     ///     The engine the library picks with neither voice nor language (_defaultVoice in cleanspeech.js):
-    ///     Piper when a Piper voice is marked default or speaks one of the browser's languages, or when
-    ///     the browser has no voices at all; otherwise the browser's default voice.
+    ///     a Piper voice marked default; else, for the first browser language any voice speaks, Piper if
+    ///     it speaks it, else the browser's own voice; else the browser's default voice, or Piper when
+    ///     the browser has no voices at all.
     /// </summary>
     private (string Engine, string Why) ExpectedDefault(List<VoiceInfo> native)
     {
@@ -201,11 +202,16 @@
         var browser = _environment?.Languages ?? [];
         if (piper.Any(v => v.IsDefault))
             return ("piper:", "a Piper voice is marked default");
-        if (browser.FirstOrDefault(l => piper.Any(v => Primary(v.LanguageTag) == Primary(l))) is { } covered)
-            return ("piper:", $"Piper speaks the browser language {covered}");
+        foreach (var lang in browser)
+        {
+            if (piper.Any(v => Primary(v.LanguageTag) == Primary(lang)))
+                return ("piper:", $"Piper speaks the browser language {lang}");
+            if (native.Any(v => Primary(v.LanguageTag) == Primary(lang)))
+                return ("native:", $"no Piper voice for the browser language {lang}, the browser has one");
+        }
         return native.Count == 0
             ? ("piper:", "the browser has no voices")
-            : ("native:", $"no Piper voice for the browser languages {string.Join(", ", browser)}");
+            : ("native:", $"no voice for the browser languages {string.Join(", ", browser)}: the browser's default");
     }
 
     private async Task LoadVoicesAsync()

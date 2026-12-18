@@ -135,26 +135,34 @@ var voices = await Speech.GetVoicesAsync();
 var czech = voices.First(v => v.LanguageTag.StartsWith("cs"));
 await Speech.SpeakAsync("Ahoj!", new SpeechOptions { VoiceId = czech.Id });
 ```
-Bundled engines such as Piper come first, so the same voice speaks on every OS
-and browser, and the browser's own voices are the fallback. `GetVoicesAsync`
-lists bundled voices first.
+Voices are chosen in this order: bundled engines such as Piper first, so the
+same voice speaks on every OS and browser (and in OBS, where the browser has
+no cloud voices), then the browser's cloud voices (Edge's "Natural" voices,
+Chrome's Google voices; they need internet), then its local (system) voices.
+`GetVoicesAsync` lists the voices in the same order, and every voice stays in
+the list.
 
 - `VoiceId` (or `VoiceName`) picks exactly that voice, from any engine.
 - Otherwise `Language` picks a bundled voice (exact tag, then the same language
   in another region, so `en-GB` gets an `en-US` Piper voice even when the
-  system has a British one), else one of the browser's voices. Where a region
-  means another spoken language (`zh-HK` is Cantonese, `zh-CN` Mandarin), a
-  bundled voice for the other region would still win: ask for such voices by
-  `VoiceId`.
-- With neither, the default is a bundled voice marked as default, else a
-  bundled voice for the browser's languages (in their order), else the
-  browser's default voice. Only when the browser has no voices at all (OBS on
-  Linux) is the first bundled voice used.
-- If a bundled engine fails before anything is heard, on a voice it was not
-  asked for by id or name (for example a missing model file, or audio that
-  the browser blocks until a click), the browser's own voice says the text
-  instead. Not when part of the text was already heard (it would repeat), and
-  not while paused.
+  system has a British one), else one of the browser's voices (exact tag, then
+  the same language; cloud before local in each). Where a region means another
+  spoken language (`zh-HK` is Cantonese, `zh-CN` Mandarin), a bundled voice for
+  the other region would still win: ask for such voices by `VoiceId`.
+- With neither, the default is a bundled voice marked as default, else a voice
+  for the browser's languages, in their order: for each language a bundled
+  voice, else one of the browser's voices (cloud first). So a Slovak browser
+  reads with a Slovak system voice rather than an English Piper voice. Else
+  the browser's default voice; only when the browser has no voices at all (OBS
+  on Linux) the first bundled voice.
+- If the chosen voice fails before anything is heard, the next one in the same
+  order and the same language says the text: for example a missing model file
+  or audio that the browser blocks until a click (Piper), or no internet (a
+  cloud voice). Not for a voice asked for by id or name, not when part of the
+  text was already heard (it would repeat), not while paused, and never in
+  another language: when no voice is left, the text is skipped.
+- Chrome's Google voices stop in the middle of long texts (Chromium bug
+  332002367); the library keeps them going with a pause/resume every 14 s.
 
 `GetVoicesAsync` is not cached, so call it again to see engines that finished
 loading later.
