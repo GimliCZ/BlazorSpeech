@@ -23,7 +23,8 @@ The app listens on http://localhost:5158.
 - **http://localhost:5158/obs** runs the automatic test. In OBS it starts by
   itself; in a browser click **Start test** (browsers play audio only after a
   click). Results show on the page, in the console, and are saved to
-  `BlazorSpeechExample/obs-test-results/<time>-<obs|chrome|edge|firefox>.json`.
+  `BlazorSpeechExample/obs-test-results/<time>-<obs|chrome|edge|firefox>.json`
+  (only in the Development environment, which `dotnet run` uses).
 
 The automatic test lists all voices (the browser's own and Piper's), loads
 both Piper models, then speaks: Piper Czech, Piper English, the browser's

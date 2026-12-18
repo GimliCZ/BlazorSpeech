@@ -283,17 +283,26 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
         // Clear event handlers
         _speakingStateChangedHandler = null;
 
-        if (_moduleTask.IsValueCreated)
+        try
         {
-            var module = await _moduleTask.Value;
-            await module.InvokeVoidAsync("dispose");
-            await module.DisposeAsync();
-        }
+            if (_moduleTask.IsValueCreated)
+            {
+                var module = await _moduleTask.Value;
+                await module.InvokeVoidAsync("dispose");
+                await module.DisposeAsync();
+            }
 
-        if (_subscriptionHandle != null)
-        {
-            await _subscriptionHandle.DisposeAsync();
+            if (_subscriptionHandle != null)
+            {
+                await _subscriptionHandle.DisposeAsync();
+            }
         }
+        catch (Exception e) when (e is JSDisconnectedException or JSException
+                                       or InvalidOperationException or OperationCanceledException)
+        {
+            // Circuit already gone, or the module never loaded: Dispose must not throw.
+        }
+        _subscriptionHandle = null;
         // Dispose DotNetObjectReference
         _objectReference?.Dispose();
         _objectReference = null;

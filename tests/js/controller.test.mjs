@@ -1,7 +1,6 @@
 // Controller tests for cleanspeech.js / cleanspeech.min.js with a mocked speechSynthesis.
 // Run: node tests/js/controller.test.mjs   (Node 18+; no dependencies)
 import assert from "node:assert/strict";
-import { mock } from "node:test";
 const dir = new URL("../../BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary", import.meta.url).href;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -25,7 +24,7 @@ globalThis.window = { speechSynthesis: {
   cancel() { const u = current; current = null; u?.onerror?.({ error: "interrupted" }); },
   get speaking() { return current !== null; },
   paused: false,
-  pause() { synthCalls.push("pause"); }, resume() { synthCalls.push("resume"); } } };
+  pause() { synthCalls.push("pause"); this.paused = true; }, resume() { synthCalls.push("resume"); this.paused = false; } } };
 globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
 
 function fakeProvider(id, voices, opts = {}) {
@@ -280,7 +279,20 @@ try {
     nativeVoices = [nv("Google US English", "en-US", true), nv("Microsoft David", "en-US", false, true)];
     listeners.voiceschanged.forEach(f => f());
     nativeEndless = true;
-    mock.timers.enable({ apis: ["setInterval"] });
+    // A hand-made interval clock (node:test's mock.timers needs Node 20.11+).
+    const realSetInterval = globalThis.setInterval, realClearInterval = globalThis.clearInterval;
+    const intervals = new Map(); let nextInterval = 1;
+    globalThis.setInterval = (fn, ms) => { const id = nextInterval++; intervals.set(id, { fn, ms, left: ms }); return id; };
+    globalThis.clearInterval = id => { intervals.delete(id); };
+    const tick = ms => {
+        for (let step = 0; step < ms; step += 1000)
+            for (const [id, iv] of [...intervals]) {
+                if (!intervals.has(id)) continue;
+                iv.left -= 1000;
+                if (iv.left <= 0) { iv.left += iv.ms; iv.fn(); }
+            }
+    };
+    const mock = { timers: { tick } };
     try {
         synthCalls.length = 0;
         await A.speak({ text: "k1", voiceId: "native:Google US English" });
@@ -316,9 +328,48 @@ try {
         assert.deepEqual(synthCalls, [], "keep-alive stops when the utterance ends");
         A.cancel();
     } finally {
-        mock.timers.reset();
+        globalThis.setInterval = realSetInterval;
+        globalThis.clearInterval = realClearInterval;
         nativeEndless = false;
     }
+
+    // 16) no voice for the requested language: the browser-language voice chosen instead
+    //     fails → the next voice in that same language still gets the text
+    A.dispose();
+    A.unregisterProvider("eng");
+    A.unregisterProvider("flaky");
+    nativeVoices = [nv("Google US English", "en-US", true), nv("Microsoft David", "en-US", false, true)];
+    listeners.voiceschanged.forEach(f => f());
+    setNavigator({ language: "en-US", languages: ["en-US"] });
+    nativeFail = u => u.voice?.localService === false ? "network" : null;
+    log = [];
+    await A.speak({ text: "j1", lang: "ja-JP" });
+    await sleep(120);
+    assert.deepEqual(log, ["native:j1@Google US English", "native:j1@Microsoft David"], "cloud default offline → local voice of the same language");
+    A.registerProvider(flaky);   // pt-PT only: a failure must not hop to English
+    log = [];
+    await A.speak({ text: "j2", lang: "pt-PT" });
+    await sleep(120);
+    assert.deepEqual(log, ["flaky:j2"], "no retry in another language");
+    A.unregisterProvider("flaky");
+    nativeFail = null;
+
+    // 17) Firefox keeps speechSynthesis paused after cancel(): stop and speak must resume it
+    synthCalls.length = 0;
+    await A.speak({ text: "p1", voiceId: "native:Microsoft David" });
+    await sleep(5);
+    A.pause();
+    A.cancel();
+    assert.deepEqual(synthCalls, ["pause", "resume"], "cancel while paused resumes the queue");
+    assert.equal(window.speechSynthesis.paused, false);
+    window.speechSynthesis.paused = true;            // paused by someone else (another script, a lost resume)
+    synthCalls.length = 0;
+    log = [];
+    await A.speak({ text: "p2", voiceId: "native:Microsoft David", queue: true });   // queued: no cancel first
+    await sleep(60);
+    assert.deepEqual(synthCalls, ["resume"], "speak on a paused queue resumes it first");
+    assert.deepEqual(log, ["native:p2@Microsoft David"]);
+    window.speechSynthesis.paused = false;
 } finally {
     if (realNavigator)
         Object.defineProperty(globalThis, "navigator", realNavigator);

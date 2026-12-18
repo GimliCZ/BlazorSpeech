@@ -50,9 +50,11 @@ public sealed class PiperVoices : IPiperVoices
             var module = await _moduleTask.Value;
             await module.DisposeAsync();
         }
-        catch (JSDisconnectedException)
+        catch (Exception e) when (e is JSDisconnectedException or JSException
+                                       or InvalidOperationException or OperationCanceledException)
         {
-            // Circuit already gone – nothing to release.
+            // Circuit already gone, or the module never loaded (its import failed or was
+            // cancelled): nothing to release, and Dispose must not throw.
         }
     }
 }

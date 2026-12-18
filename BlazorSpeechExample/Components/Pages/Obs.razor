@@ -424,8 +424,10 @@
             : environment.UserAgent.Contains("Edg/") ? "edge"
             : environment.UserAgent.Contains("Chrome/") ? "chrome"
             : "browser";
+        // Only while developing: a deployed Example must not let every visitor write files.
+        if (!HostEnvironment.IsDevelopment())
+            return;
         var folder = Path.Combine(HostEnvironment.ContentRootPath, "obs-test-results");
-        Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, $"{startedAt:yyyyMMdd-HHmmss}-{where}.json");
 
         var report = new
@@ -436,9 +438,18 @@
             piperVoices = _voices.Where(v => v.Engine == "piper").Select(v => new { v.Id, v.Name, v.LanguageTag }),
             results = _results
         };
-        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
-        _savedTo = file;
-        Log.LogInformation("OBS test results saved to {File}", file);
+        try
+        {
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+            _savedTo = file;
+            Log.LogInformation("OBS test results saved to {File}", file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A read-only folder must not turn a finished run into a crash: the results are on the page.
+            Log.LogWarning(e, "Could not save the OBS test results to {File}", file);
+        }
     }
 
     public async ValueTask DisposeAsync()

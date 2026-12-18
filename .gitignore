@@ -270,3 +270,7 @@ voices/*/wwwroot/voice/
 
 # Example app: OBS test results from local runs
 BlazorSpeechExample/obs-test-results/
+
+# Left behind by older checkouts (the Piper project and tests/ObsTest were folded in)
+BlazorSpeechPiper/
+tests/ObsTest/

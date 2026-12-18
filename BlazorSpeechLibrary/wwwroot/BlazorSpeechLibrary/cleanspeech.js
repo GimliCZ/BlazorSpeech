@@ -162,6 +162,9 @@ class NativeProvider {
 
         this._utterance = u;
         this._paused = false;
+        // A speechSynthesis left paused holds new utterances back (Chrome, Firefox).
+        if (this.synth.paused)
+            this.synth.resume();
         this.synth.speak(u);
     }
 
@@ -170,6 +173,11 @@ class NativeProvider {
             this._release(this._utterance);
         this._stopKeepAlive();
         this.synth?.cancel();
+        // Paused, then stopped: Firefox keeps the queue paused after cancel(), so
+        // later utterances would never start.
+        if (this._paused || this.synth?.paused)
+            this.synth?.resume();
+        this._paused = false;
     }
 
     pause() {
@@ -464,9 +472,12 @@ class SpeechController {
 
     /**
      * The retry after `voice` (of `engine`) failed before anything was heard:
-     * the next voice in the order bundled → cloud → local, in the same
-     * language. null when no such voice is left: a voice in another language
-     * would read the text wrong, so the item is dropped instead.
+     * the item again, minus the failed engine (or minus the cloud voices),
+     * so the usual choice picks the next voice in the order bundled → cloud →
+     * local. Only when that voice speaks the failed voice's language (which is
+     * the requested one, or the browser's when no voice speaks the requested
+     * one): a voice in another language would read the text wrong, so the item
+     * is dropped instead (null).
      */
     _failover(item, voice, engine) {
         const skip = item.skip ?? { engines: [], cloud: false };
@@ -478,11 +489,9 @@ class SpeechController {
         else
             return null;   // a local (or the default) browser voice failed: nothing better is left
 
-        const lang = (item.lang ?? voice?.lang)?.replaceAll("_", "-") || undefined;
-        const others = this._allVoices().filter(v => usable(v, next));
-        if (!(lang ? pickByLang(others, lang, false) : others[0]))
-            return null;
-        return { ...item, lang, voice: undefined, voiceId: undefined, skip: next };
+        const retry = { ...item, voice: undefined, voiceId: undefined, skip: next };
+        const candidate = this._resolveVoice(retry);
+        return candidate && primaryLang(candidate.lang) === primaryLang(voice?.lang) ? retry : null;
     }
 
     /* ---------- speech ---------- */
@@ -766,13 +775,23 @@ function pickByLang(voices, lang, exact, cloudFirst = false) {
     return matches[0] ?? null;
 }
 
+/** One of the browser's cloud voices (they send the text to an online service). */
+function isCloud(voice) {
+    return voice.engine === NATIVE_ID && voice.isLocalService === false;
+}
+
 /** Whether a retry (see SpeechController._failover) may still use this voice. */
 function usable(voice, skip) {
     if (!skip)
         return true;
     if (skip.engines.includes(voice.engine))
         return false;
-    return !(skip.cloud && voice.engine === NATIVE_ID && voice.isLocalService === false);
+    return !(skip.cloud && isCloud(voice));
+}
+
+/** Primary language subtag of a BCP-47 tag (or Piper's "cs_CZ"), lower case. */
+function primaryLang(tag) {
+    return (tag ?? "").replaceAll("_", "-").toLowerCase().split("-")[0];
 }
 
 /** The browser's languages in order of preference (BCP-47 tags). */
