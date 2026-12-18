@@ -26,7 +26,7 @@
         <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
         <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
         <!-- Revision of rhasspy/piper-voices on Hugging Face to build from (branch, tag or commit). -->
-        <PiperVoicesRevision Condition="'$(PiperVoicesRevision)' == ''">main</PiperVoicesRevision>
+        <PiperVoicesRevision Condition="'$(PiperVoicesRevision)' == ''">614fc090ceb399b07c52e6c9e4c8cc6523a44b9f</PiperVoicesRevision>
     </PropertyGroup>
 
     <ItemGroup>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <!-- Generated from voices/catalog.json by voices/tools/scaffold-voices.mjs: edit the catalog, not this file. -->
+    <PropertyGroup>
+        <PiperVoiceKey>eu_ES-antton-medium</PiperVoiceKey>
+        <Version>1.0.0-preview.1</Version>
+        <Title>BlazorSpeech voice: Basque (Spain), Antton (Piper, medium)</Title>
+        <Description>Offline Basque (Spain) voice Antton (Piper, medium quality) for BlazorSpeech. Registers itself with BlazorSpeech's Piper engine when Blazor starts and plays entirely in the browser, without network access. Model license: CC BY 4.0; see LICENSE.md, which includes the voice's MODEL_CARD.</Description>
+    </PropertyGroup>
+
+</Project>
