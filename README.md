@@ -259,8 +259,8 @@ voice packages include in their package license); check them before shipping
 a voice. Some allow non-commercial use only.
 
 ### Example app
-[BlazorSpeechExample](BlazorSpeechExample/README.md) uses the library and both
-voices straight from this repository: a player for every voice at `/`, and an
+[BlazorSpeechExample](BlazorSpeechExample/README.md) uses the library and every
+catalog voice straight from this repository: a player for every voice at `/`, and an
 automatic test for OBS, Chrome, Edge and Firefox at `/obs`.
 ```
 dotnet run --project BlazorSpeechExample
@@ -272,7 +272,7 @@ Needs the .NET 10 SDK and **Node.js 18+ with npm**. The Piper runtime
 espeak-ng data) is not committed: the first `dotnet build` copies it from the
 npm packages pinned in `BlazorSpeechLibrary/package.json`. To refresh it by
 hand: `npm ci && npm run vendor` in `BlazorSpeechLibrary`. The example also
-downloads its two voices from Hugging Face on its first build (see
+downloads every catalog voice (a few GB) from Hugging Face on its first build (see
 [voices/README.md](voices/README.md)).
 
 ### Warning

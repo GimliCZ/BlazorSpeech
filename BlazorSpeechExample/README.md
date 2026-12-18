@@ -31,16 +31,16 @@ The app listens on http://localhost:5158.
   `BlazorSpeechExample/obs-test-results/<time>-<obs|chrome|edge|firefox>.json`
   (only in the Development environment, which `dotnet run` uses).
 
-The automatic test checks that Piper's Czech and English voices (Jirka,
-Kasandra, LJSpeech, Norman) are registered, loads
-the Jirka and LJSpeech models, then speaks: Piper Czech, Piper English, the
-browser's English and Czech voices (skipped when missing), a sentence chosen
-only by language `cs-CZ` (must be Piper's Jirka even when the system has a
-Czech voice: bundled voices come first, and of two Czech Piper voices the first
-by key), one with neither voice nor language (for the browser's first language
-that any voice speaks: Piper if it speaks it, else the browser's own voice),
-Piper with rate 1.5 and pitch 1.2, a long Czech text, Kasandra and Norman
-(their models load when they speak), and a
+The automatic test checks that the Piper voices it uses (Czech Jirka and
+Kasandra, English LJSpeech and Norman) are registered, loads the Jirka and
+LJSpeech models, then speaks: Piper Czech, Piper English, the browser's English
+and Czech voices (skipped when missing), a sentence chosen only by language
+`cs-CZ` (must be Piper's Jirka even when the system has a Czech voice: bundled
+voices come first, and of two Czech Piper voices the first by key), Piper with
+rate 1.5 and pitch 1.2, a long Czech text, then the steps that may load another
+model (the engine keeps two in memory): Kasandra, Norman, and one with neither
+voice nor language (for the browser's first language that any voice speaks:
+Piper if it speaks it, else the browser's own voice), and a
 stop in the middle of speech. "Start ms" is the time from the call to the
 first sound, "Total ms" until it finished, and "Detail" shows which voice
 actually spoke. The stop step also checks Piper's audio buffers: none may keep

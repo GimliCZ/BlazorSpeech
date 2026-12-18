@@ -158,16 +158,16 @@
             // and of the two Czech Piper voices the first by key (Jirka), whatever order they registered in.
             await SpeakAsync("Language cs-CZ only", "Tuhle větu vybral jen jazyk, bez konkrétního hlasu.",
                 new SpeechOptions { Language = "cs-CZ" }, expect: "piper: Jirka (Piper)");
-            var (defaultEngine, why) = ExpectedDefault(native);
-            await SpeakAsync("No voice, no language", "Default voice. Výchozí hlas.",
-                new SpeechOptions(), why, defaultEngine);
-
             await SpeakAsync("Piper rate 1.5, pitch 1.2", "Faster and a little higher, but still clear.",
                 new SpeechOptions { VoiceId = PiperEnglish, Rate = 1.5f, Pitch = 1.2f }, expect: "piper: LJSpeech (Piper)");
 
             await SpeakAsync("Piper long text", LongCzech, new SpeechOptions { VoiceId = PiperCzech },
                 $"{LongCzech.Length} characters", "piper: Jirka (Piper)");
-            // Last: the engine keeps two models in memory, so these two evict Jirka and LJSpeech.
+            // Last: the engine keeps two models in memory, so these steps may load a model and evict
+            // Jirka and LJSpeech (the default voice is any catalog voice of the browser's language).
+            var (defaultEngine, why) = ExpectedDefault(native);
+            await SpeakAsync("No voice, no language", "Default voice. Výchozí hlas.",
+                new SpeechOptions(), $"{why}; may include loading the model", defaultEngine);
             await SpeakAsync("Piper Czech, Kasandra", "Dobrý den. Já jsem Kasandra, druhý offline český hlas.",
                 new SpeechOptions { VoiceId = PiperCzechFemale }, "includes loading the model", "piper: Kasandra (Piper)");
             await SpeakAsync("Piper English, Norman", "Hello! I am Norman, another offline English voice.",

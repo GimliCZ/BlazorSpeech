@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
     <!--
-      The example app: the library (with its Piper engine) and the Czech and
-      English voice packages straight from this repository. It also holds the automatic test
+      The example app: the library (with its Piper engine) and every voice
+      package of voices/catalog.json straight from this repository. It also holds the automatic test
       for OBS, Chrome, Edge and Firefox (/obs). See README.md.
-      The first build downloads the voices (Node.js + huggingface.co) and the
+      The first build downloads the voices (a few GB; Node.js + huggingface.co) and the
       Piper runtime (npm); later builds work offline.
     -->
     <PropertyGroup>
