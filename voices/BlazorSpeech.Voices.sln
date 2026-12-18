@@ -4,119 +4,119 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeechLibrary", "..\BlazorSpeechLibrary\BlazorSpeechLibrary.csproj", "{6D616EA4-D32B-4145-8176-1929A52411E5}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.af_ZA-google-medium", "af_ZA-google-medium\BlazorSpeech.Voice.af_ZA-google-medium.csproj", "{8746A251-26E6-9243-68A8-92D1803545B4}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.af_ZA-google-medium", "packages\af_ZA-google-medium\BlazorSpeech.Voice.af_ZA-google-medium.csproj", "{8746A251-26E6-9243-68A8-92D1803545B4}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.bg_BG-dimitar-medium", "bg_BG-dimitar-medium\BlazorSpeech.Voice.bg_BG-dimitar-medium.csproj", "{331C910D-8733-A3FE-107E-44009D6A4AEF}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.bg_BG-dimitar-medium", "packages\bg_BG-dimitar-medium\BlazorSpeech.Voice.bg_BG-dimitar-medium.csproj", "{331C910D-8733-A3FE-107E-44009D6A4AEF}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.bn_BD-google-medium", "bn_BD-google-medium\BlazorSpeech.Voice.bn_BD-google-medium.csproj", "{8EB1725C-AB7A-B9CB-319C-EC2E0C040F57}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.bn_BD-google-medium", "packages\bn_BD-google-medium\BlazorSpeech.Voice.bn_BD-google-medium.csproj", "{8EB1725C-AB7A-B9CB-319C-EC2E0C040F57}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ca_ES-upc_ona-medium", "ca_ES-upc_ona-medium\BlazorSpeech.Voice.ca_ES-upc_ona-medium.csproj", "{D0C0349A-3882-F482-9402-3322D0A2282E}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ca_ES-upc_ona-medium", "packages\ca_ES-upc_ona-medium\BlazorSpeech.Voice.ca_ES-upc_ona-medium.csproj", "{D0C0349A-3882-F482-9402-3322D0A2282E}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.cs_CZ-jirka-medium", "cs_CZ-jirka-medium\BlazorSpeech.Voice.cs_CZ-jirka-medium.csproj", "{5CFFC73B-50A8-20DF-1EE1-9FFD55B5A999}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.cs_CZ-jirka-medium", "packages\cs_CZ-jirka-medium\BlazorSpeech.Voice.cs_CZ-jirka-medium.csproj", "{5CFFC73B-50A8-20DF-1EE1-9FFD55B5A999}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.cs_CZ-kasandra-medium", "cs_CZ-kasandra-medium\BlazorSpeech.Voice.cs_CZ-kasandra-medium.csproj", "{1E284CA9-97F4-1A4F-27B7-527C443B5A45}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.cs_CZ-kasandra-medium", "packages\cs_CZ-kasandra-medium\BlazorSpeech.Voice.cs_CZ-kasandra-medium.csproj", "{1E284CA9-97F4-1A4F-27B7-527C443B5A45}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.de_DE-thorsten-medium", "de_DE-thorsten-medium\BlazorSpeech.Voice.de_DE-thorsten-medium.csproj", "{A9D62AAD-4CE5-B050-A96E-7E7065DA8C61}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.de_DE-thorsten-medium", "packages\de_DE-thorsten-medium\BlazorSpeech.Voice.de_DE-thorsten-medium.csproj", "{A9D62AAD-4CE5-B050-A96E-7E7065DA8C61}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.el_GR-rapunzelina-medium", "el_GR-rapunzelina-medium\BlazorSpeech.Voice.el_GR-rapunzelina-medium.csproj", "{EAA72F77-82BB-B95A-C368-F8C4B26C666C}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.el_GR-rapunzelina-medium", "packages\el_GR-rapunzelina-medium\BlazorSpeech.Voice.el_GR-rapunzelina-medium.csproj", "{EAA72F77-82BB-B95A-C368-F8C4B26C666C}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_GB-alba-medium", "en_GB-alba-medium\BlazorSpeech.Voice.en_GB-alba-medium.csproj", "{65497749-BA6D-CB5A-8FE8-5F4F822547C1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_GB-alba-medium", "packages\en_GB-alba-medium\BlazorSpeech.Voice.en_GB-alba-medium.csproj", "{65497749-BA6D-CB5A-8FE8-5F4F822547C1}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_GB-cori-high", "en_GB-cori-high\BlazorSpeech.Voice.en_GB-cori-high.csproj", "{73F6A8FB-DABC-CCB6-29CA-A11A08205592}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_GB-cori-high", "packages\en_GB-cori-high\BlazorSpeech.Voice.en_GB-cori-high.csproj", "{73F6A8FB-DABC-CCB6-29CA-A11A08205592}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_GB-northern_english_male-medium", "en_GB-northern_english_male-medium\BlazorSpeech.Voice.en_GB-northern_english_male-medium.csproj", "{B5ACB633-6A82-7895-4D88-A7C97AB212FC}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_GB-northern_english_male-medium", "packages\en_GB-northern_english_male-medium\BlazorSpeech.Voice.en_GB-northern_english_male-medium.csproj", "{B5ACB633-6A82-7895-4D88-A7C97AB212FC}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-bryce-medium", "en_US-bryce-medium\BlazorSpeech.Voice.en_US-bryce-medium.csproj", "{A2E28775-97AF-DFC7-8EAB-744688E38D71}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-bryce-medium", "packages\en_US-bryce-medium\BlazorSpeech.Voice.en_US-bryce-medium.csproj", "{A2E28775-97AF-DFC7-8EAB-744688E38D71}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-hifi_tts_92-medium", "en_US-hifi_tts_92-medium\BlazorSpeech.Voice.en_US-hifi_tts_92-medium.csproj", "{F0EC8A48-9AC4-5762-2FA2-CE7B07566871}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-hifi_tts_92-medium", "packages\en_US-hifi_tts_92-medium\BlazorSpeech.Voice.en_US-hifi_tts_92-medium.csproj", "{F0EC8A48-9AC4-5762-2FA2-CE7B07566871}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-joe-medium", "en_US-joe-medium\BlazorSpeech.Voice.en_US-joe-medium.csproj", "{C9DE8EC1-1B2D-486A-C0C9-74B3ADDCF070}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-joe-medium", "packages\en_US-joe-medium\BlazorSpeech.Voice.en_US-joe-medium.csproj", "{C9DE8EC1-1B2D-486A-C0C9-74B3ADDCF070}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-john-medium", "en_US-john-medium\BlazorSpeech.Voice.en_US-john-medium.csproj", "{BD07BE10-3FD1-814F-E9D0-3FAD610865B2}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-john-medium", "packages\en_US-john-medium\BlazorSpeech.Voice.en_US-john-medium.csproj", "{BD07BE10-3FD1-814F-E9D0-3FAD610865B2}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-kristin-medium", "en_US-kristin-medium\BlazorSpeech.Voice.en_US-kristin-medium.csproj", "{93C9E8C7-1621-E431-785E-1322FD161D7D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-kristin-medium", "packages\en_US-kristin-medium\BlazorSpeech.Voice.en_US-kristin-medium.csproj", "{93C9E8C7-1621-E431-785E-1322FD161D7D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-ljspeech-medium", "en_US-ljspeech-medium\BlazorSpeech.Voice.en_US-ljspeech-medium.csproj", "{8FF4F64F-B6D2-8EEF-A46F-3F1414919E7B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-ljspeech-medium", "packages\en_US-ljspeech-medium\BlazorSpeech.Voice.en_US-ljspeech-medium.csproj", "{8FF4F64F-B6D2-8EEF-A46F-3F1414919E7B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-mike-medium", "en_US-mike-medium\BlazorSpeech.Voice.en_US-mike-medium.csproj", "{F0A350B1-60BD-9254-1953-D91145F005D3}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-mike-medium", "packages\en_US-mike-medium\BlazorSpeech.Voice.en_US-mike-medium.csproj", "{F0A350B1-60BD-9254-1953-D91145F005D3}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-norman-medium", "en_US-norman-medium\BlazorSpeech.Voice.en_US-norman-medium.csproj", "{EBF51CD7-1A48-0BAC-5482-090977900C3C}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.en_US-norman-medium", "packages\en_US-norman-medium\BlazorSpeech.Voice.en_US-norman-medium.csproj", "{EBF51CD7-1A48-0BAC-5482-090977900C3C}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.es_ES-davefx-medium", "es_ES-davefx-medium\BlazorSpeech.Voice.es_ES-davefx-medium.csproj", "{FDAB4BBA-1BF4-D0E0-E133-BFE24089E4B6}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.es_ES-davefx-medium", "packages\es_ES-davefx-medium\BlazorSpeech.Voice.es_ES-davefx-medium.csproj", "{FDAB4BBA-1BF4-D0E0-E133-BFE24089E4B6}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.es_ES-sharvard-medium", "es_ES-sharvard-medium\BlazorSpeech.Voice.es_ES-sharvard-medium.csproj", "{047290C5-D84A-4875-E411-4747F586B534}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.es_ES-sharvard-medium", "packages\es_ES-sharvard-medium\BlazorSpeech.Voice.es_ES-sharvard-medium.csproj", "{047290C5-D84A-4875-E411-4747F586B534}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.es_MX-ald-medium", "es_MX-ald-medium\BlazorSpeech.Voice.es_MX-ald-medium.csproj", "{CD294B74-0AB4-E63B-4A4C-B54AE1D561F9}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.es_MX-ald-medium", "packages\es_MX-ald-medium\BlazorSpeech.Voice.es_MX-ald-medium.csproj", "{CD294B74-0AB4-E63B-4A4C-B54AE1D561F9}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.es_MX-claude-high", "es_MX-claude-high\BlazorSpeech.Voice.es_MX-claude-high.csproj", "{2D813771-F7B6-A26C-2409-BA920ADA0022}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.es_MX-claude-high", "packages\es_MX-claude-high\BlazorSpeech.Voice.es_MX-claude-high.csproj", "{2D813771-F7B6-A26C-2409-BA920ADA0022}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.et_EE-news-medium", "et_EE-news-medium\BlazorSpeech.Voice.et_EE-news-medium.csproj", "{BF181CD6-4B66-DAC2-3718-C1CC96B51E88}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.et_EE-news-medium", "packages\et_EE-news-medium\BlazorSpeech.Voice.et_EE-news-medium.csproj", "{BF181CD6-4B66-DAC2-3718-C1CC96B51E88}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.eu_ES-antton-medium", "eu_ES-antton-medium\BlazorSpeech.Voice.eu_ES-antton-medium.csproj", "{7F875A60-1C85-1DC1-92A0-D2E31FD34B33}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.eu_ES-antton-medium", "packages\eu_ES-antton-medium\BlazorSpeech.Voice.eu_ES-antton-medium.csproj", "{7F875A60-1C85-1DC1-92A0-D2E31FD34B33}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.eu_ES-maider-medium", "eu_ES-maider-medium\BlazorSpeech.Voice.eu_ES-maider-medium.csproj", "{5F4162A4-4534-1D8A-9BE3-0C15B5B0CDED}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.eu_ES-maider-medium", "packages\eu_ES-maider-medium\BlazorSpeech.Voice.eu_ES-maider-medium.csproj", "{5F4162A4-4534-1D8A-9BE3-0C15B5B0CDED}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.fa_IR-amir-medium", "fa_IR-amir-medium\BlazorSpeech.Voice.fa_IR-amir-medium.csproj", "{594F8387-D492-60C5-A597-94E68F7263F0}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.fa_IR-amir-medium", "packages\fa_IR-amir-medium\BlazorSpeech.Voice.fa_IR-amir-medium.csproj", "{594F8387-D492-60C5-A597-94E68F7263F0}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.fi_FI-harri-medium", "fi_FI-harri-medium\BlazorSpeech.Voice.fi_FI-harri-medium.csproj", "{0249042E-1EFC-1494-6942-45B870A0045F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.fi_FI-harri-medium", "packages\fi_FI-harri-medium\BlazorSpeech.Voice.fi_FI-harri-medium.csproj", "{0249042E-1EFC-1494-6942-45B870A0045F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.fr_FR-siwis-medium", "fr_FR-siwis-medium\BlazorSpeech.Voice.fr_FR-siwis-medium.csproj", "{4E9DCAFF-3D8A-04EA-CFD5-DC4464BBDDA4}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.fr_FR-siwis-medium", "packages\fr_FR-siwis-medium\BlazorSpeech.Voice.fr_FR-siwis-medium.csproj", "{4E9DCAFF-3D8A-04EA-CFD5-DC4464BBDDA4}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.gu_IN-google-medium", "gu_IN-google-medium\BlazorSpeech.Voice.gu_IN-google-medium.csproj", "{62B77D35-4916-14A7-D597-1DF1C315BEC2}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.gu_IN-google-medium", "packages\gu_IN-google-medium\BlazorSpeech.Voice.gu_IN-google-medium.csproj", "{62B77D35-4916-14A7-D597-1DF1C315BEC2}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.hu_HU-anna-medium", "hu_HU-anna-medium\BlazorSpeech.Voice.hu_HU-anna-medium.csproj", "{B0CA0E7A-3C7C-E382-451B-2DDBD0A5A970}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.hu_HU-anna-medium", "packages\hu_HU-anna-medium\BlazorSpeech.Voice.hu_HU-anna-medium.csproj", "{B0CA0E7A-3C7C-E382-451B-2DDBD0A5A970}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.hy_AM-gor-medium", "hy_AM-gor-medium\BlazorSpeech.Voice.hy_AM-gor-medium.csproj", "{72F6CCE6-58E9-008C-2A50-B09F3015F048}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.hy_AM-gor-medium", "packages\hy_AM-gor-medium\BlazorSpeech.Voice.hy_AM-gor-medium.csproj", "{72F6CCE6-58E9-008C-2A50-B09F3015F048}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.it_IT-serena-medium", "it_IT-serena-medium\BlazorSpeech.Voice.it_IT-serena-medium.csproj", "{6617C503-947A-484B-FCAD-46D7915EB5A0}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.it_IT-serena-medium", "packages\it_IT-serena-medium\BlazorSpeech.Voice.it_IT-serena-medium.csproj", "{6617C503-947A-484B-FCAD-46D7915EB5A0}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.kk_KZ-issai-high", "kk_KZ-issai-high\BlazorSpeech.Voice.kk_KZ-issai-high.csproj", "{9E889044-6DE0-E120-B70F-469D05B3A2CC}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.kk_KZ-issai-high", "packages\kk_KZ-issai-high\BlazorSpeech.Voice.kk_KZ-issai-high.csproj", "{9E889044-6DE0-E120-B70F-469D05B3A2CC}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.kn_IN-google-medium", "kn_IN-google-medium\BlazorSpeech.Voice.kn_IN-google-medium.csproj", "{705857C0-2B5B-8414-156F-75D9F4D133A8}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.kn_IN-google-medium", "packages\kn_IN-google-medium\BlazorSpeech.Voice.kn_IN-google-medium.csproj", "{705857C0-2B5B-8414-156F-75D9F4D133A8}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.lv_LV-aivars-medium", "lv_LV-aivars-medium\BlazorSpeech.Voice.lv_LV-aivars-medium.csproj", "{5A5DFDE4-876C-6245-B4D8-DB7251CE2765}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.lv_LV-aivars-medium", "packages\lv_LV-aivars-medium\BlazorSpeech.Voice.lv_LV-aivars-medium.csproj", "{5A5DFDE4-876C-6245-B4D8-DB7251CE2765}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ml_IN-google-medium", "ml_IN-google-medium\BlazorSpeech.Voice.ml_IN-google-medium.csproj", "{1B8B5EB1-2A88-262F-7D99-AC9E3863F745}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ml_IN-google-medium", "packages\ml_IN-google-medium\BlazorSpeech.Voice.ml_IN-google-medium.csproj", "{1B8B5EB1-2A88-262F-7D99-AC9E3863F745}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.mr_IN-google-medium", "mr_IN-google-medium\BlazorSpeech.Voice.mr_IN-google-medium.csproj", "{084026C3-3FDA-9F15-E60D-5E43019186E3}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.mr_IN-google-medium", "packages\mr_IN-google-medium\BlazorSpeech.Voice.mr_IN-google-medium.csproj", "{084026C3-3FDA-9F15-E60D-5E43019186E3}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.nl_BE-rdh-medium", "nl_BE-rdh-medium\BlazorSpeech.Voice.nl_BE-rdh-medium.csproj", "{C01F6C86-970B-8133-811D-A7DDC2B4FEC5}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.nl_BE-rdh-medium", "packages\nl_BE-rdh-medium\BlazorSpeech.Voice.nl_BE-rdh-medium.csproj", "{C01F6C86-970B-8133-811D-A7DDC2B4FEC5}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.no_NO-nvcc-medium", "no_NO-nvcc-medium\BlazorSpeech.Voice.no_NO-nvcc-medium.csproj", "{84DE93D7-0BB9-9563-E7EB-35F34935204A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.no_NO-nvcc-medium", "packages\no_NO-nvcc-medium\BlazorSpeech.Voice.no_NO-nvcc-medium.csproj", "{84DE93D7-0BB9-9563-E7EB-35F34935204A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.pl_PL-gosia-medium", "pl_PL-gosia-medium\BlazorSpeech.Voice.pl_PL-gosia-medium.csproj", "{A6195996-79E8-A726-A156-8E5A5E54B7AA}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.pl_PL-gosia-medium", "packages\pl_PL-gosia-medium\BlazorSpeech.Voice.pl_PL-gosia-medium.csproj", "{A6195996-79E8-A726-A156-8E5A5E54B7AA}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.pt_BR-cadu-medium", "pt_BR-cadu-medium\BlazorSpeech.Voice.pt_BR-cadu-medium.csproj", "{80B02967-94E3-DFA3-7C8A-EF4C83809EBB}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.pt_BR-cadu-medium", "packages\pt_BR-cadu-medium\BlazorSpeech.Voice.pt_BR-cadu-medium.csproj", "{80B02967-94E3-DFA3-7C8A-EF4C83809EBB}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.pt_BR-faber-medium", "pt_BR-faber-medium\BlazorSpeech.Voice.pt_BR-faber-medium.csproj", "{787EE129-CCC0-B425-FD62-07E7EFF8C6AC}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.pt_BR-faber-medium", "packages\pt_BR-faber-medium\BlazorSpeech.Voice.pt_BR-faber-medium.csproj", "{787EE129-CCC0-B425-FD62-07E7EFF8C6AC}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.pt_PT-tugao-medium", "pt_PT-tugao-medium\BlazorSpeech.Voice.pt_PT-tugao-medium.csproj", "{C8A3BA91-1E2E-00D4-E14F-3D2EFFEECDC9}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.pt_PT-tugao-medium", "packages\pt_PT-tugao-medium\BlazorSpeech.Voice.pt_PT-tugao-medium.csproj", "{C8A3BA91-1E2E-00D4-E14F-3D2EFFEECDC9}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ro_RO-mihai-medium", "ro_RO-mihai-medium\BlazorSpeech.Voice.ro_RO-mihai-medium.csproj", "{CB5FEB2A-3884-75BD-7FFE-46E31F14D924}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ro_RO-mihai-medium", "packages\ro_RO-mihai-medium\BlazorSpeech.Voice.ro_RO-mihai-medium.csproj", "{CB5FEB2A-3884-75BD-7FFE-46E31F14D924}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ru_RU-dmitri-medium", "ru_RU-dmitri-medium\BlazorSpeech.Voice.ru_RU-dmitri-medium.csproj", "{B9A303EC-EA1B-75E2-4A4D-DAD4EF4D7B35}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ru_RU-dmitri-medium", "packages\ru_RU-dmitri-medium\BlazorSpeech.Voice.ru_RU-dmitri-medium.csproj", "{B9A303EC-EA1B-75E2-4A4D-DAD4EF4D7B35}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.si_LK-google-medium", "si_LK-google-medium\BlazorSpeech.Voice.si_LK-google-medium.csproj", "{CB8C0835-0FDD-9F12-A427-668A13168B45}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.si_LK-google-medium", "packages\si_LK-google-medium\BlazorSpeech.Voice.si_LK-google-medium.csproj", "{CB8C0835-0FDD-9F12-A427-668A13168B45}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sk_SK-lili-medium", "sk_SK-lili-medium\BlazorSpeech.Voice.sk_SK-lili-medium.csproj", "{BD2BE658-3A52-AF75-0DA1-C7B7FE00A68D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sk_SK-lili-medium", "packages\sk_SK-lili-medium\BlazorSpeech.Voice.sk_SK-lili-medium.csproj", "{BD2BE658-3A52-AF75-0DA1-C7B7FE00A68D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sl_SI-artur-medium", "sl_SI-artur-medium\BlazorSpeech.Voice.sl_SI-artur-medium.csproj", "{9AAE98D5-9E4E-03FB-D78E-FBA3E34C7EA1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sl_SI-artur-medium", "packages\sl_SI-artur-medium\BlazorSpeech.Voice.sl_SI-artur-medium.csproj", "{9AAE98D5-9E4E-03FB-D78E-FBA3E34C7EA1}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sq_AL-edon-medium", "sq_AL-edon-medium\BlazorSpeech.Voice.sq_AL-edon-medium.csproj", "{35E60E40-C13B-14BD-BA59-72AEFFF3BBDE}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sq_AL-edon-medium", "packages\sq_AL-edon-medium\BlazorSpeech.Voice.sq_AL-edon-medium.csproj", "{35E60E40-C13B-14BD-BA59-72AEFFF3BBDE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sv_SE-alma-medium", "sv_SE-alma-medium\BlazorSpeech.Voice.sv_SE-alma-medium.csproj", "{9CF9AD15-3780-8BC9-8D22-4FEB158B9993}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sv_SE-alma-medium", "packages\sv_SE-alma-medium\BlazorSpeech.Voice.sv_SE-alma-medium.csproj", "{9CF9AD15-3780-8BC9-8D22-4FEB158B9993}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sv_SE-nst-medium", "sv_SE-nst-medium\BlazorSpeech.Voice.sv_SE-nst-medium.csproj", "{3E0BB5CD-CB0D-F6B3-02FE-C6184D662083}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.sv_SE-nst-medium", "packages\sv_SE-nst-medium\BlazorSpeech.Voice.sv_SE-nst-medium.csproj", "{3E0BB5CD-CB0D-F6B3-02FE-C6184D662083}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ta_IN-google-medium", "ta_IN-google-medium\BlazorSpeech.Voice.ta_IN-google-medium.csproj", "{B265F4CF-7A20-E3E7-5621-66E702856B29}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.ta_IN-google-medium", "packages\ta_IN-google-medium\BlazorSpeech.Voice.ta_IN-google-medium.csproj", "{B265F4CF-7A20-E3E7-5621-66E702856B29}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.te_IN-google-medium", "te_IN-google-medium\BlazorSpeech.Voice.te_IN-google-medium.csproj", "{D4445F8A-667A-B1AB-4E63-52A6F811D86F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.te_IN-google-medium", "packages\te_IN-google-medium\BlazorSpeech.Voice.te_IN-google-medium.csproj", "{D4445F8A-667A-B1AB-4E63-52A6F811D86F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.uk_UA-ukrainian_tts-medium", "uk_UA-ukrainian_tts-medium\BlazorSpeech.Voice.uk_UA-ukrainian_tts-medium.csproj", "{82E339E6-A4E1-F027-E0E4-A2B6D9CFFFBE}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.uk_UA-ukrainian_tts-medium", "packages\uk_UA-ukrainian_tts-medium\BlazorSpeech.Voice.uk_UA-ukrainian_tts-medium.csproj", "{82E339E6-A4E1-F027-E0E4-A2B6D9CFFFBE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.uz_UZ-cv30fd02-medium", "uz_UZ-cv30fd02-medium\BlazorSpeech.Voice.uz_UZ-cv30fd02-medium.csproj", "{54AA9CCB-21D7-808C-1E5A-6BDE606F9DB1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.uz_UZ-cv30fd02-medium", "packages\uz_UZ-cv30fd02-medium\BlazorSpeech.Voice.uz_UZ-cv30fd02-medium.csproj", "{54AA9CCB-21D7-808C-1E5A-6BDE606F9DB1}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.vi_VN-vais1000-medium", "vi_VN-vais1000-medium\BlazorSpeech.Voice.vi_VN-vais1000-medium.csproj", "{2478542F-8F2F-81C4-9DD7-4E3C41CBEDEA}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlazorSpeech.Voice.vi_VN-vais1000-medium", "packages\vi_VN-vais1000-medium\BlazorSpeech.Voice.vi_VN-vais1000-medium.csproj", "{2478542F-8F2F-81C4-9DD7-4E3C41CBEDEA}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

@@ -31,7 +31,7 @@ function makeRepo(voices, revision = REV) {
     writeFileSync(join(root, "voices", "Directory.Build.props"),
         `<Project><PropertyGroup><PiperVoicesRevision Condition="'$(PiperVoicesRevision)' == ''">main</PiperVoicesRevision></PropertyGroup></Project>\n`);
     writeFileSync(join(root, "BlazorSpeechExample", "BlazorSpeechExample.csproj"),
-        "<Project>\n    <ItemGroup>\n        <!-- voices:begin -->\n        <!-- voices:end -->\n    </ItemGroup>\n</Project>\n");
+        "<Project>\n    <!-- voices:begin -->\n    <!-- voices:end -->\n</Project>\n");
     return root;
 }
 
@@ -47,28 +47,31 @@ const nb = { key: "no_NO-nvcc-medium", name: "NVCC", status: "include", license:
     execFileSync("dotnet", ["new", "sln", "--format", "sln", "-n", "BlazorSpeech", "-o", root], { stdio: "ignore" });
     let r = await run("scaffold-voices.mjs", ["--root", root]);
     assert.equal(r.code, 0, r.out);
-    const proj = readFileSync(join(root, "voices", cs.key, `BlazorSpeech.Voice.${cs.key}.csproj`), "utf8");
+    const proj = readFileSync(join(root, "voices", "packages", cs.key, `BlazorSpeech.Voice.${cs.key}.csproj`), "utf8");
     assert.match(proj, /<PiperVoiceKey>cs_CZ-jirka-medium<\/PiperVoiceKey>/);
     assert.match(proj, /<Title>BlazorSpeech voice: Czech \(Czechia\), Jirka \(Piper, medium\)<\/Title>/);
     assert.match(proj, /Model license: CC0; fine-tuned from hifi_tts_92 \(CC BY 4\.0, Hi-Fi TTS\)/, "the base model's terms are named");
     // Piper's "no" is Norwegian Bokmål, "nb" in browsers and OS voices
-    assert.match(readFileSync(join(root, "voices", nb.key, "wwwroot", `BlazorSpeech.Voice.${nb.key}.lib.module.js`), "utf8"), /lang: "nb-NO"/);
-    const js = readFileSync(join(root, "voices", cs.key, "wwwroot", `BlazorSpeech.Voice.${cs.key}.lib.module.js`), "utf8");
+    assert.match(readFileSync(join(root, "voices", "packages", nb.key, "wwwroot", `BlazorSpeech.Voice.${nb.key}.lib.module.js`), "utf8"), /lang: "nb-NO"/);
+    const js = readFileSync(join(root, "voices", "packages", cs.key, "wwwroot", `BlazorSpeech.Voice.${cs.key}.lib.module.js`), "utf8");
     assert.match(js, /name: "Jirka \(Piper\)",\n\s+lang: "cs-CZ"/);
-    assert.ok(!existsSync(join(root, "voices", bad.key)), "no project for an excluded voice");
+    assert.ok(!existsSync(join(root, "voices", "packages", bad.key)), "no project for an excluded voice");
     const sln = readFileSync(join(root, "voices", "BlazorSpeech.Voices.sln"), "utf8");
     assert.ok(sln.includes(`"BlazorSpeech.Voice.${cs.key}"`) && sln.includes(`"BlazorSpeech.Voice.${en.key}"`) && sln.includes('"BlazorSpeechLibrary"'));
     const example = readFileSync(join(root, "BlazorSpeechExample", "BlazorSpeechExample.csproj"), "utf8");
-    assert.ok(example.includes(cs.key) && !example.includes(en.key), "only example voices in the example app");
+    const [byDefault, all] = example.split("ExampleVoices)' == 'all'");
+    assert.ok(byDefault.includes(cs.key) && !byDefault.includes(en.key), "by default only example voices in the example app");
+    assert.ok(all.includes(cs.key) && all.includes(en.key) && !all.includes(bad.key), "-p:ExampleVoices=all: every included voice");
+    assert.ok(byDefault.includes("voices\\packages\\cs_CZ-jirka-medium\\"), "projects live in voices/packages");
     const mainSln = () => execFileSync("dotnet", ["sln", join(root, "BlazorSpeech.sln"), "list"], { encoding: "utf8" });
     assert.ok(mainSln().includes(cs.key) && !mainSln().includes(en.key), "example voices in BlazorSpeech.sln (NU1105 in Rider otherwise)");
     assert.match(readFileSync(join(root, "voices", "Directory.Build.props"), "utf8"), new RegExp(`>${REV}<`));
     const md = readFileSync(join(root, "voices", "VOICES.md"), "utf8");
     assert.match(md, /Packaged voices \(4\)/);
     // a key with diacritics: ASCII folder and package id, the real key for the files
-    const ptProj = readFileSync(join(root, "voices", "pt_PT-tugao-medium", "BlazorSpeech.Voice.pt_PT-tugao-medium.csproj"), "utf8");
+    const ptProj = readFileSync(join(root, "voices", "packages", "pt_PT-tugao-medium", "BlazorSpeech.Voice.pt_PT-tugao-medium.csproj"), "utf8");
     assert.match(ptProj, /<PiperVoiceKey>pt_PT-tugão-medium<\/PiperVoiceKey>/);
-    assert.match(readFileSync(join(root, "voices", "pt_PT-tugao-medium", "wwwroot", "BlazorSpeech.Voice.pt_PT-tugao-medium.lib.module.js"), "utf8"),
+    assert.match(readFileSync(join(root, "voices", "packages", "pt_PT-tugao-medium", "wwwroot", "BlazorSpeech.Voice.pt_PT-tugao-medium.lib.module.js"), "utf8"),
         /new URL\("pt_PT-tugão-medium.onnx", files\)/);
     assert.match(md, /`en_US-ryan-high` \| NC/);
 
@@ -79,9 +82,9 @@ const nb = { key: "no_NO-nvcc-medium", name: "NVCC", status: "include", license:
     writeFileSync(join(root, "voices", "catalog.json"), JSON.stringify({ revision: REV, voices: [{ ...cs, example: false }] }));
     r = await run("scaffold-voices.mjs", ["--root", root]);
     assert.match(r.out, /en_US-norman-medium is not included/);
-    assert.ok(existsSync(join(root, "voices", en.key)));
+    assert.ok(existsSync(join(root, "voices", "packages", en.key)));
     r = await run("scaffold-voices.mjs", ["--root", root, "--prune"]);
-    assert.ok(!existsSync(join(root, "voices", en.key)), "pruned");
+    assert.ok(!existsSync(join(root, "voices", "packages", en.key)), "pruned");
     assert.ok(!readFileSync(join(root, "voices", "BlazorSpeech.Voices.sln"), "utf8").includes(en.key));
     assert.ok(!mainSln().includes(cs.key), "a voice no longer in the example leaves BlazorSpeech.sln");
     rmSync(root, { recursive: true, force: true });

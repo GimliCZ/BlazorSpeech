@@ -3,7 +3,23 @@
 **[VOICES.md](VOICES.md) lists every packaged voice (57 voices in 39 languages)
 with its license, and the catalog voices left out and why.**
 
-Each folder here builds one NuGet package, `BlazorSpeech.Voice.<piper key>`,
+## Layout
+
+```
+voices/
+  catalog.json               the list of voices (the only file to edit per voice)
+  VOICES.md                  generated: voices, licenses, what was left out
+  BlazorSpeech.Voices.sln    generated: every voice package + the library
+  Directory.Build.props      shared settings of all voice projects
+  Directory.Build.targets    shared build step: download the voice files
+  VOICE-LICENSE.md           license header of every package
+  tools/                     scaffold-voices.mjs, check-catalog.mjs, fetch-voice.mjs
+  packages/<id>/             generated, one per voice, all the same shape:
+    BlazorSpeech.Voice.<id>.csproj
+    wwwroot/BlazorSpeech.Voice.<id>.lib.module.js
+```
+
+Each folder in `packages/` builds one NuGet package, `BlazorSpeech.Voice.<id>`,
 that ships one [Piper](https://github.com/rhasspy/piper) voice for the Piper
 engine built into `BlazorSpeech`. A package contains:
 
@@ -36,7 +52,8 @@ dotnet pack  voices/BlazorSpeech.Voices.sln -c Release -o artifacts
 The library itself does not depend on any voice, so building
 `BlazorSpeechLibrary` alone downloads none. The example app references four
 voices (Czech and English), so building it (or the whole `BlazorSpeech.sln`)
-downloads about 250 MB of voices on the first build. Building this solution
+downloads about 250 MB of voices on the first build; with
+`-p:ExampleVoices=all` it references every voice. Building this solution
 downloads every voice, a few GB.
 
 - Every build checks the files against `voice.lock.json` (offline; a file is
@@ -69,7 +86,7 @@ app.
    dataset and of the base model it was fine-tuned from.
 2. Add it to `catalog.json` (`key`, `name`, `license`, optional `gender`,
    `base`, `note`, `example`).
-3. `node voices/tools/scaffold-voices.mjs` writes its folder (`.csproj` and the
+3. `node voices/tools/scaffold-voices.mjs` writes its folder in `packages/` (`.csproj` and the
    JS initializer), the solution, `VOICES.md` and, for example voices, the
    example app's references and `BlazorSpeech.sln`. Run it again after any
    catalog change; it only writes what changed. A voice that is no longer

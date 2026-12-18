@@ -16,6 +16,17 @@ from npm, about 280 MB together; later builds work offline).
 dotnet run --project BlazorSpeechExample
 ```
 
+To try every voice of the catalog ([57 voices in 39 languages](../voices/VOICES.md)),
+build with all voice packages (a few GB on the first build):
+
+```sh
+dotnet run --project BlazorSpeechExample -p:ExampleVoices=all
+```
+
+Use the command line for this. Rider and Visual Studio restore only the
+projects in `BlazorSpeech.sln`, which holds the four default voices, so with
+the switch set there they fail with NU1105.
+
 The app listens on http://localhost:5158.
 
 - **http://localhost:5158/** is the player: pick any voice (or let the

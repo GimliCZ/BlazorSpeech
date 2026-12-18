@@ -266,7 +266,7 @@ BlazorSpeechLibrary/node_modules/
 BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary/piper/vendor/
 
 # BlazorSpeech.Voice.* packages: voice files downloaded at build time
-voices/*/wwwroot/voice/
+voices/packages/*/wwwroot/voice/
 
 # Example app: OBS test results from local runs
 BlazorSpeechExample/obs-test-results/

@@ -324,8 +324,12 @@
     /// </summary>
     private async Task PreloadForLanguageAsync(string tag)
     {
-        static string Primary(string t) => t.Replace('_', '-').Split('-')[0].ToLowerInvariant();
-        var voice = voices.FirstOrDefault(v => v.Engine == "piper" && Primary(v.LanguageTag) == Primary(tag));
+        // The voice the library picks for this language: exact tag first, then the same language.
+        static string Normalize(string t) => t.Replace('_', '-').ToLowerInvariant();
+        static string Primary(string t) => Normalize(t).Split('-')[0];
+        var piper = voices.Where(v => v.Engine == "piper").ToList();
+        var voice = piper.FirstOrDefault(v => Normalize(v.LanguageTag) == Normalize(tag))
+                    ?? piper.FirstOrDefault(v => Primary(v.LanguageTag) == Primary(tag));
         if (voice is null || !preloaded.Add(voice.Id))
             return;
         var watch = Stopwatch.StartNew();

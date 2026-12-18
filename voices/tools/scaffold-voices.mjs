@@ -3,15 +3,17 @@
 // catalog.json is the one list of Piper voices this repository ships (and of
 // those it deliberately does not, with the reason). For every voice with
 // "status": "include" this writes:
-//   voices/<key>/BlazorSpeech.Voice.<key>.csproj
-//   voices/<key>/wwwroot/BlazorSpeech.Voice.<key>.lib.module.js
+//   voices/packages/<id>/BlazorSpeech.Voice.<id>.csproj
+//   voices/packages/<id>/wwwroot/BlazorSpeech.Voice.<id>.lib.module.js
+// (<id> = the key without diacritics; voices/packages holds nothing else)
 // and regenerates from the same list:
 //   voices/BlazorSpeech.Voices.sln          every voice project + the library
 //   voices/VOICES.md                        table of voices and licenses
 //   voices/Directory.Build.props            default PiperVoicesRevision = "revision"
 //   BlazorSpeechExample/BlazorSpeechExample.csproj, between the
-//   "voices:begin" / "voices:end" markers: the voices marked "example": true
-//   BlazorSpeech.sln: the same voices, in the "voices" folder (with
+//   "voices:begin" / "voices:end" markers: the voices marked "example": true,
+//   or every voice when built with -p:ExampleVoices=all
+//   BlazorSpeech.sln: the "example": true voices, in the "voices" folder (with
 //   `dotnet sln`; Rider and Visual Studio restore only projects in the
 //   solution, so a referenced project missing there fails with NU1105)
 // A folder of a voice that is no longer included is reported; --prune
@@ -53,6 +55,7 @@ const prune = args.includes("--prune");
 const rootArg = args.indexOf("--root");
 const root = rootArg >= 0 ? resolve(args[rootArg + 1]) : resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const voicesDir = join(root, "voices");
+const packagesDir = join(voicesDir, "packages");
 
 let catalog;
 try {
@@ -81,28 +84,28 @@ function write(path, text) {
 
 for (const voice of included) {
     const project = `BlazorSpeech.Voice.${voice.id}`;
-    write(join(voicesDir, voice.id, `${project}.csproj`), csproj(voice));
-    write(join(voicesDir, voice.id, "wwwroot", `${project}.lib.module.js`), libModule(voice));
+    write(join(packagesDir, voice.id, `${project}.csproj`), csproj(voice));
+    write(join(packagesDir, voice.id, "wwwroot", `${project}.lib.module.js`), libModule(voice));
 }
 write(join(voicesDir, "BlazorSpeech.Voices.sln"), solution(included));
 write(join(voicesDir, "VOICES.md"), voicesMd(entries, catalog.revision));
-updateExample(included.filter(v => v.example));
+updateExample(included.filter(v => v.example), included);
 updateRevision(catalog.revision);
 updateMainSolution(included.filter(v => v.example));
 
 // Folders of voices that are no longer included.
 const keep = new Set(included.map(v => v.id));
-for (const dir of readdirSync(voicesDir, { withFileTypes: true })) {
+for (const dir of existsSync(packagesDir) ? readdirSync(packagesDir, { withFileTypes: true }) : []) {
     if (!dir.isDirectory() || keep.has(dir.name) || !ID_PATTERN.test(dir.name))
         continue;
-    if (!existsSync(join(voicesDir, dir.name, `BlazorSpeech.Voice.${dir.name}.csproj`)))
+    if (!existsSync(join(packagesDir, dir.name, `BlazorSpeech.Voice.${dir.name}.csproj`)))
         continue;
     if (prune) {
-        rmSync(join(voicesDir, dir.name), { recursive: true, force: true });
+        rmSync(join(packagesDir, dir.name), { recursive: true, force: true });
         changed++;
-        console.log(`scaffold-voices: deleted voices/${dir.name} (not included in catalog.json)`);
+        console.log(`scaffold-voices: deleted voices/packages/${dir.name} (not included in catalog.json)`);
     } else {
-        console.warn(`scaffold-voices: warning: voices/${dir.name} is not included in catalog.json (run with --prune to delete it)`);
+        console.warn(`scaffold-voices: warning: voices/packages/${dir.name} is not included in catalog.json (run with --prune to delete it)`);
     }
 }
 console.log(`scaffold-voices: ${included.length} voices, ${changed} file(s) changed`);
@@ -233,7 +236,7 @@ function solution(voices) {
         { name: "BlazorSpeechLibrary", path: "..\\BlazorSpeechLibrary\\BlazorSpeechLibrary.csproj", id: LIBRARY_GUID },
         ...voices.map(v => ({
             name: `BlazorSpeech.Voice.${v.id}`,
-            path: `${v.id}\\BlazorSpeech.Voice.${v.id}.csproj`,
+            path: `packages\\${v.id}\\BlazorSpeech.Voice.${v.id}.csproj`,
             id: guid(v.id)
         }))
     ];
@@ -292,7 +295,7 @@ ${excluded.join("\n")}
 `;
 }
 
-function updateExample(voices) {
+function updateExample(exampleVoices, allVoices) {
     const path = join(root, "BlazorSpeechExample", "BlazorSpeechExample.csproj");
     const text = readFileSync(path, "utf8");
     const pattern = /( *)<!-- voices:begin[^>]*-->\r?\n[\s\S]*?<!-- voices:end -->/;
@@ -300,8 +303,14 @@ function updateExample(voices) {
     if (!match)
         fail(`${path}: no <!-- voices:begin --> ... <!-- voices:end --> markers`);
     const indent = match[1];
-    const refs = voices.map(v => `${indent}<ProjectReference Include="..\\voices\\${v.id}\\BlazorSpeech.Voice.${v.id}.csproj" />`);
-    const block = [`${indent}<!-- voices:begin (generated from voices/catalog.json, "example": true) -->`, ...refs, `${indent}<!-- voices:end -->`].join("\n");
+    const refs = list => list.map(v => `${indent}    <ProjectReference Include="..\\voices\\packages\\${v.id}\\BlazorSpeech.Voice.${v.id}.csproj" />`);
+    const block = [
+        `${indent}<!-- voices:begin (generated from voices/catalog.json by voices/tools/scaffold-voices.mjs) -->`,
+        `${indent}<!-- Default: the voices marked "example": true. -->`,
+        `${indent}<ItemGroup Condition="'$(ExampleVoices)' != 'all'">`, ...refs(exampleVoices), `${indent}</ItemGroup>`,
+        `${indent}<!-- dotnet run -p:ExampleVoices=all: every voice in the catalog (downloads a few GB on the first build). -->`,
+        `${indent}<ItemGroup Condition="'$(ExampleVoices)' == 'all'">`, ...refs(allVoices), `${indent}</ItemGroup>`,
+        `${indent}<!-- voices:end -->`].join("\n");
     write(path, text.replace(pattern, block));
 }
 
@@ -326,13 +335,13 @@ function updateMainSolution(voices) {
                 : `dotnet sln ${a[0]} failed: ${err.stderr || err.message}`);
         }
     };
-    const pattern = /^voices[\\/]([^\\/]+)[\\/]BlazorSpeech\.Voice\.\1\.csproj$/;
+    const pattern = /^voices[\\/]packages[\\/]([^\\/]+)[\\/]BlazorSpeech\.Voice\.\1\.csproj$/;
     const listed = dotnet("list").split(/\r?\n/).map(l => l.trim()).map(l => pattern.exec(l)).filter(Boolean);
     const present = new Map(listed.map(m => [m[1], m[0]]));
     const wanted = new Set(voices.map(v => v.id));
     const stale = [...present].filter(([key]) => !wanted.has(key)).map(([, path]) => path);
     const missing = voices.filter(v => !present.has(v.id))
-        .map(v => join("voices", v.id, `BlazorSpeech.Voice.${v.id}.csproj`));
+        .map(v => join("voices", "packages", v.id, `BlazorSpeech.Voice.${v.id}.csproj`));
     if (stale.length) {
         dotnet("remove", ...stale.map(p => join(root, p)));
         changed++;
