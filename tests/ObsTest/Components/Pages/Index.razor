@@ -13,12 +13,12 @@
     <textarea rows="4" @bind="_text"></textarea>
     <select @bind="_voiceId">
         <option value="">(default voice)</option>
-        @foreach (var engine in _voices.GroupBy(v => v.Engine).OrderBy(g => g.Key))
+        @foreach (var engine in _voices.GroupBy(v => v.Engine))
         {
             <optgroup label="@engine.Key">
                 @foreach (var voice in engine.OrderBy(v => v.LanguageTag).ThenBy(v => v.Name))
                 {
-                    <option value="@voice.Id">@voice.LanguageTag · @voice.Name</option>
+                    <option value="@voice.Id">@voice.LanguageTag · @voice.Name@(voice.IsLocalService ? "" : " (cloud)")</option>
                 }
             </optgroup>
         }
@@ -61,7 +61,8 @@
     private async Task LoadVoicesAsync()
     {
         _voices = (await Speech.GetVoicesAsync()).ToList();
-        Log($"{_voices.Count} voices: " + string.Join(", ", _voices.GroupBy(v => v.Engine).Select(g => $"{g.Key} {g.Count()}")));
+        Log($"{_voices.Count} voices: " + string.Join(", ", _voices.GroupBy(v => v.Engine)
+            .Select(g => $"{g.Key} {g.Count()}" + (g.Any(v => !v.IsLocalService) ? $" (cloud {g.Count(v => !v.IsLocalService)})" : ""))));
     }
 
     private async Task SpeakAsync()

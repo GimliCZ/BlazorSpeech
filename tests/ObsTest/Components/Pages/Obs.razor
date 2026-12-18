@@ -149,12 +149,15 @@
                 await SpeakAsync("Native Czech", "Dobrý den, tohle je vlastní český hlas prohlížeče.",
                     new SpeechOptions { VoiceId = nativeCzech.Id }, expect: $"native: {nativeCzech.Name}");
 
-            // Bundled engines come first: Piper must win even when the system has a Czech voice.
+            // The browser's voices come first: Piper speaks Czech only when the browser has no Czech voice.
+            var browserCzech = native.Any(v => Primary(v.LanguageTag) == "cs");
             await SpeakAsync("Language cs-CZ only", "Tuhle větu vybral jen jazyk, bez konkrétního hlasu.",
-                new SpeechOptions { Language = "cs-CZ" }, expect: "piper: Jirka (Piper)");
-            var (defaultEngine, why) = ExpectedDefault(native);
+                new SpeechOptions { Language = "cs-CZ" },
+                browserCzech ? "the browser has a Czech voice" : "no Czech voice in the browser, so Piper",
+                browserCzech ? "native:" : "piper: Jirka (Piper)");
+            var (expectDefault, why) = ExpectedDefault(native);
             await SpeakAsync("No voice, no language", "Default voice. Výchozí hlas.",
-                new SpeechOptions(), why, defaultEngine);
+                new SpeechOptions(), why, expectDefault);
 
             await SpeakAsync("Piper rate 1.5, pitch 1.2", "Faster and a little higher, but still clear.",
                 new SpeechOptions { VoiceId = PiperEnglish, Rate = 1.5f, Pitch = 1.2f }, expect: "piper: LJSpeech (Piper)");
@@ -188,23 +191,28 @@
         }
     }
 
+    private static string Primary(string tag) => tag.Replace('_', '-').Split('-')[0].ToLowerInvariant();
+
     /// <summary>
-    ///     The engine the library picks with neither voice nor language (_defaultVoice in cleanspeech.js):
-    ///     Piper when a Piper voice is marked default or speaks one of the browser's languages, or when
-    ///     the browser has no voices at all; otherwise the browser's default voice.
+    ///     The voice the library picks with neither voice nor language (_defaultVoice in cleanspeech.js):
+    ///     the browser's default voice whenever the browser has voices. Without them a Piper voice:
+    ///     one marked default, else one for the browser's languages, else the first.
     /// </summary>
-    private (string Engine, string Why) ExpectedDefault(List<VoiceInfo> native)
+    private (string Expect, string Why) ExpectedDefault(List<VoiceInfo> native)
     {
-        static string Primary(string tag) => tag.Replace('_', '-').Split('-')[0].ToLowerInvariant();
+        if (native.Count > 0)
+            return ("native:", "the browser has voices, so its default voice");
         var piper = _voices.Where(v => v.Engine == "piper").ToList();
-        var browser = _environment?.Languages ?? [];
-        if (piper.Any(v => v.IsDefault))
-            return ("piper:", "a Piper voice is marked default");
-        if (browser.FirstOrDefault(l => piper.Any(v => Primary(v.LanguageTag) == Primary(l))) is { } covered)
-            return ("piper:", $"Piper speaks the browser language {covered}");
-        return native.Count == 0
-            ? ("piper:", "the browser has no voices")
-            : ("native:", $"no Piper voice for the browser languages {string.Join(", ", browser)}");
+        if (piper.FirstOrDefault(v => v.IsDefault) is { } marked)
+            return ($"piper: {marked.Name}", "no browser voices; the Piper voice marked default");
+        foreach (var language in _environment?.Languages ?? [])
+        {
+            var match = piper.FirstOrDefault(v => string.Equals(v.LanguageTag.Replace('_', '-'), language, StringComparison.OrdinalIgnoreCase))
+                        ?? piper.FirstOrDefault(v => Primary(v.LanguageTag) == Primary(language));
+            if (match is not null)
+                return ($"piper: {match.Name}", $"no browser voices; Piper for the browser language {language}");
+        }
+        return ("piper:", "no browser voices; the first Piper voice");
     }
 
     private async Task LoadVoicesAsync()
@@ -212,21 +220,35 @@
         _status = "Waiting for voices…";
         StateHasChanged();
 
+        // Engines register on their own schedule, and browsers add voices late (cloud voices come
+        // after a network fetch). Read the list until both Piper voices are there and it has not
+        // changed for 3 s; give the browser at least 5 s to list any voices; stop after 10 s.
         var watch = Stopwatch.StartNew();
-        _voices = (await Speech.GetVoicesAsync()).ToList();
-        // Engines register on their own schedule; the browser may list its voices late.
-        while (watch.Elapsed < TimeSpan.FromSeconds(5) &&
-               (_voices.Count(v => v.Engine == "piper") < 2 || !_voices.Any(v => v.Engine == "native")))
+        var lastCount = -1;
+        var stableSince = TimeSpan.Zero;
+        while (true)
         {
-            await Task.Delay(500, _lifetime.Token);
             _voices = (await Speech.GetVoicesAsync()).ToList();
+            if (_voices.Count != lastCount)
+            {
+                lastCount = _voices.Count;
+                stableSince = watch.Elapsed;
+            }
+
+            var settled = _voices.Count(v => v.Engine == "piper") >= 2 &&
+                          watch.Elapsed - stableSince >= TimeSpan.FromSeconds(3) &&
+                          (_voices.Any(v => v.Engine == "native") || watch.Elapsed >= TimeSpan.FromSeconds(5));
+            if (settled || watch.Elapsed >= TimeSpan.FromSeconds(10))
+                break;
+            await Task.Delay(500, _lifetime.Token);
         }
 
         var native = _voices.Where(v => v.Engine == "native").ToList();
         var piper = _voices.Where(v => v.Engine == "piper").ToList();
         var languages = string.Join(", ", native.Select(v => v.LanguageTag).Distinct().Order());
         Add("Voices", piper.Count >= 2 ? "ok" : "FAIL", null, watch.ElapsedMilliseconds,
-            $"native {native.Count} [{languages}]; piper {piper.Count} [{string.Join(", ", piper.Select(v => v.Name))}]" +
+            $"native {native.Count} (cloud {native.Count(v => !v.IsLocalService)}) [{languages}]; " +
+            $"piper {piper.Count} [{string.Join(", ", piper.Select(v => v.Name))}]" +
             (native.Count == 0 ? "; waited 5 s for browser voices, none came" : ""));
 
         // DisposeAsync only removes a handler that exists: don't add one after it ran.

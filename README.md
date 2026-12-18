@@ -133,26 +133,31 @@ var voices = await Speech.GetVoicesAsync();
 var czech = voices.First(v => v.LanguageTag.StartsWith("cs"));
 await Speech.SpeakAsync("Ahoj!", new SpeechOptions { VoiceId = czech.Id });
 ```
-Bundled engines such as Piper come first, so the same voice speaks on every OS
-and browser, and the browser's own voices are the fallback. `GetVoicesAsync`
-lists bundled voices first.
+The browser's own voices (local and cloud) come first. Bundled engines such as
+Piper are the backup: they speak what the browser can't, so OBS still talks in
+a language its Chromium has no voice for. `GetVoicesAsync` lists them in
+that order: the browser's voices (cloud before local), then the bundled ones.
 
 - `VoiceId` (or `VoiceName`) picks exactly that voice, from any engine.
-- Otherwise `Language` picks a bundled voice (exact tag, then the same language
-  in another region, so `en-GB` gets an `en-US` Piper voice even when the
-  system has a British one), else one of the browser's voices. Where a region
-  means another spoken language (`zh-HK` is Cantonese, `zh-CN` Mandarin), a
-  bundled voice for the other region would still win: ask for such voices by
-  `VoiceId`.
-- With neither, the default is a bundled voice marked as default, else a
-  bundled voice for the browser's languages (in their order), else the
-  browser's default voice. Only when the browser has no voices at all (OBS on
-  Linux) is the first bundled voice used.
-- If a bundled engine fails before anything is heard, on a voice it was not
-  asked for by id or name (for example a missing model file, or audio that
-  the browser blocks until a click), the browser's own voice says the text
-  instead. Not when part of the text was already heard (it would repeat), and
-  not while paused.
+- Otherwise `Language` picks one of the browser's voices (exact tag, then the
+  same language in another region; cloud voices before local ones, because
+  they sound far better), else a bundled voice (exact tag, then another
+  region).
+- With neither, the browser's default voice speaks. Only when the browser has
+  no voices at all (OBS on Linux) is a bundled voice the default: one marked
+  as default, else one for the browser's languages (in their order), else the
+  first one.
+- If a voice fails before anything is heard, another voice says the text in
+  the same language, also for a voice asked for by id or name: after a cloud
+  voice (offline) a local one, after any other failure (no audio in OBS, a
+  missing model file, audio the browser blocks until a click) another engine,
+  each engine once. Not when nothing else speaks that language, not when part
+  of the text was already heard (it would repeat), and not while paused.
+
+Which voices exist is up to the browser and the OS, and the library lists all
+of them. Chrome adds about 20 Google cloud voices, Edge over 250 "Natural"
+cloud voices, Firefox and OBS only the system's own. Cloud voices need an
+internet connection.
 
 `GetVoicesAsync` is not cached, so call it again to see engines that finished
 loading later.

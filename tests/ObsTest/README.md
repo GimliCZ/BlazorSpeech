@@ -23,18 +23,18 @@ The app listens on http://localhost:5170.
 - **http://localhost:5170/** is a manual player: pick any voice, speak, stop,
   preload.
 
-The automatic test lists all voices (the browser's own and Piper's), loads
-both Piper models, then speaks: Piper Czech, Piper English, the browser's
-English and Czech voices (skipped when missing), a sentence chosen only by
-language `cs-CZ` (must be Piper's Jirka even when the system has a Czech
-voice: bundled voices come first), one with neither voice nor language (a
-Piper voice when one speaks a language of the browser, otherwise the browser's
-default voice), Piper with rate 1.5 and pitch 1.2, a long Czech text, and a
-stop in the middle of speech. "Start ms" is the time from the call to the
-first sound, "Total ms" until it finished, and "Detail" shows which voice
-actually spoke. The stop step also checks Piper's audio buffers: none may keep
-playing after the stop, and none may start afterwards. Its "Total ms" is the
-time from the stop call to the idle event.
+The automatic test lists all voices (the browser's own, local and cloud, and
+Piper's), loads both Piper models, then speaks: Piper Czech, Piper English, the
+browser's English and Czech voices (skipped when missing), a sentence chosen
+only by language `cs-CZ` (the browser's Czech voice when it has one, else
+Piper's Jirka: Piper is the backup), one with neither voice nor language (the
+browser's default voice; Piper only when the browser has no voices), Piper
+with rate 1.5 and pitch 1.2, a long Czech text, and a stop in the middle of
+speech. "Start ms" is the time from the call to the first sound, "Total ms"
+until it finished, and "Detail" shows which voice actually spoke. The stop
+step also checks Piper's audio buffers: none may keep playing after the stop,
+and none may start afterwards. Its "Total ms" is the time from the stop call
+to the idle event.
 
 ## In OBS
 

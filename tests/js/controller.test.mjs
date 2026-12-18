@@ -8,11 +8,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let nativeVoices = [];
 const listeners = {};
 let current = null; let log = [];
+let nativeError = null;                        // set: the next native utterances fail with this error
+let cloudOffline = false;                      // true: cloud voices (localService false) fail with "network"
 globalThis.window = { speechSynthesis: {
   getVoices: () => nativeVoices,
   addEventListener: (e, f) => (listeners[e] ??= []).push(f),
   removeEventListener: (e, f) => { listeners[e] = (listeners[e] ?? []).filter(x => x !== f); },
-  speak(u) { current = u; log.push("native:" + u.text + (u.voice ? "@" + u.voice.name : "")); setTimeout(() => { u.onstart?.(); setTimeout(() => { if (current === u) { current = null; u.onend?.(); } }, 20); }, 1); },
+  speak(u) {
+    current = u; log.push("native:" + u.text + (u.voice ? "@" + u.voice.name : ""));
+    const error = nativeError ?? (cloudOffline && u.voice?.localService === false ? "network" : null);
+    if (error) { setTimeout(() => { if (current === u) { current = null; u.onerror?.({ error }); } }, 1); return; }
+    setTimeout(() => { u.onstart?.(); setTimeout(() => { if (current === u) { current = null; u.onend?.(); } }, 20); }, 1); },
   cancel() { const u = current; current = null; u?.onerror?.({ error: "interrupted" }); },
   pause() {}, resume() {} } };
 globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
@@ -52,31 +58,31 @@ await B.speak({ text: "hello" });
 await sleep(60);
 assert.deepEqual(log, ["piper:hello"], "default should route to piper");
 
-// 3) language fallback: bundled engines before native (exact, then primary subtag); underscores normalized
+// 3) language: the browser's voices first (exact, then primary subtag), bundled ones fill the gaps; underscores normalized
 nativeVoices = [{ name: "PT", lang: "pt-PT", voiceURI: "pt", default: true, localService: true }];
 listeners.voiceschanged.forEach(f => f());
 A.registerProvider(fakeProvider("br", [{ name: "BR", lang: "pt_BR", voiceUri: "pt-br", isDefault: false, isLocalService: true }]));
 log = [];
-await B.speak({ text: "oi", lang: "pt-BR" });
+await B.speak({ text: "oi", lang: "pt-BR" });    // the browser speaks Portuguese (pt-PT) → it wins over bundled pt-BR
 await sleep(60);
-assert.deepEqual(log, ["br:oi"]);
+assert.deepEqual(log, ["native:oi@PT"]);
 log = [];
-await B.speak({ text: "ola", lang: "pt-AO" });   // no exact anywhere → bundled primary match beats native
+await B.speak({ text: "hola", lang: "pt-PT" });  // exact browser voice
 await sleep(60);
-assert.deepEqual(log, ["br:ola"]);
+assert.deepEqual(log, ["native:hola@PT"]);
 log = [];
-await B.speak({ text: "hola", lang: "pt-PT" });  // bundled has only pt-BR (primary) → still bundled
+await B.speak({ text: "ahoj", lang: "cs-CZ" });  // no browser voice for Czech → bundled (cs_CZ normalized)
 await sleep(60);
-assert.deepEqual(log, ["br:hola"]);
+assert.deepEqual(log, ["piper:ahoj"]);
 log = [];
-await B.speak({ text: "x" });                    // no language → bundled default (marked isDefault)
+await B.speak({ text: "x" });                    // no language → the browser's default voice, not the bundled default
 await sleep(60);
-assert.deepEqual(log, ["piper:x"]);
+assert.deepEqual(log, ["native:x"]);
 log = [];
-await B.speak({ text: "y", lang: "pt-PT", voiceId: "native:pt" });  // explicit native voice still works
+await B.speak({ text: "y", voiceId: "br:pt-br" });  // explicit bundled voice still works
 await sleep(60);
-assert.deepEqual(log, ["native:y@PT"]);
-assert.deepEqual((await B.getVoices()).map(v => v.engine), ["piper", "piper", "br", "native"], "bundled voices listed first");
+assert.deepEqual(log, ["br:y"]);
+assert.deepEqual((await B.getVoices()).map(v => v.engine), ["native", "piper", "piper", "br"], "the browser's voices listed first");
 
 // 4) pause then speak(queue=false) must emit true again
 states.length = 0;
@@ -119,7 +125,7 @@ A.unregisterProvider("bad");
 assert.ok(!(await A.getVoices()).some(v => v.engine === "bad"));
 assert.throws(() => A.registerProvider({ id: "native" }));
 
-// 9) default without a marked voice: the browser's languages, in order, pick the bundled voice
+// 9) the browser's voices win; bundled engines fill in languages the browser has no voice for
 for (const id of ["piper", "br", "hang"])
     A.unregisterProvider(id);
 A.registerProvider(fakeProvider("eng", [{ name: "DE", lang: "de-DE", voiceUri: "de" }, { name: "EN", lang: "en-US", voiceUri: "en" },
@@ -128,7 +134,7 @@ let flakyError = new Error("model 404");
 let flakyDelay = 1;
 let flakyStarts = false;                       // true: part of the text is heard before the error
 const flaky = { id: "flaky", disposed: false, init: async () => {},
-    getVoices: () => [{ name: "PTX", lang: "pt-PT", voiceUri: "ptx" }],
+    getVoices: () => [{ name: "PTX", lang: "pt_PT", voiceUri: "ptx" }],
     speak(item, v, h) {
         log.push(`flaky:${item.text}`);
         if (flakyStarts)
@@ -143,67 +149,110 @@ try {
     log = [];
     await A.speak({ text: "d1" });
     await sleep(60);
-    assert.deepEqual(log, ["eng:d1@cs"], "first browser language (cs, by primary subtag) beats an exact en-US match");
-
-    setNavigator({ language: "fr-FR", languages: ["fr-FR"] });
+    assert.deepEqual(log, ["native:d1"], "the browser has voices → its default voice, even with a bundled voice for the browser language");
     log = [];
-    await A.speak({ text: "d2" });
+    await A.speak({ text: "c1", lang: "cs-CZ" });
     await sleep(60);
-    assert.deepEqual(log, ["native:d2"], "no bundled voice for the browser language → the browser's default voice");
-
-    setNavigator({ language: "cs-CZ" });                                 // no languages list
+    assert.deepEqual(log, ["eng:c1@cs"], "no browser voice for the language → the bundled one");
     log = [];
-    await A.speak({ text: "d3", lang: "de-AT" });
+    await A.speak({ text: "c2", lang: "de-AT" });
     await sleep(60);
-    assert.deepEqual(log, ["eng:d3@de"], "explicit language beats the browser language");
+    assert.deepEqual(log, ["eng:c2@de"], "no browser voice for the language → bundled voice of another region");
 
-    // 10) a failing bundled voice chosen by language or as default → the browser's own voice says it, once
+    // 10) redundancy: an engine that fails before anything is heard hands the text on, same language, each engine once
+    nativeError = "network";                     // e.g. a cloud voice while offline
+    log = [];
+    await A.speak({ text: "f1", voiceId: "native:pt" });
+    await sleep(80);
+    assert.deepEqual(log, ["native:f1@PT"], "no other engine speaks Portuguese → no retry in another language");
+    log = [];
+    await A.speak({ text: "f2" });
+    await sleep(80);
+    assert.deepEqual(log, ["native:f2", "eng:f2@cs"], "the browser's default voice fails → the bundled voice for the browser language");
     A.registerProvider(flaky);
     log = [];
-    await A.speak({ text: "f1", lang: "pt-PT" });
+    await A.speak({ text: "f3", voiceId: "native:pt" });
     await sleep(80);
-    assert.deepEqual(log, ["flaky:f1", "native:f1@PT"], "falls back to the browser voice");
+    assert.deepEqual(log, ["native:f3@PT", "flaky:f3"], "a failing browser voice → the bundled voice for its language, also when asked for by id; then no engine left");
+    nativeError = null;
+
     log = [];
-    await A.speak({ text: "f2", voiceId: "flaky:ptx" });
+    await A.speak({ text: "f4", voiceId: "flaky:ptx" });
     await sleep(80);
-    assert.deepEqual(log, ["flaky:f2"], "no fallback for a voice asked for by id");
-    // Web Audio blocked until a click: the browser's own voice may still be allowed (Firefox).
-    flakyError = "not-allowed";
+    assert.deepEqual(log, ["flaky:f4", "native:f4@PT"], "a failing bundled voice → the browser's voice for its language");
+    flakyError = "not-allowed";                  // Web Audio blocked until a click
     log = [];
-    await A.speak({ text: "f3", lang: "pt-PT" });
+    await A.speak({ text: "f5", lang: "pt-PT", voiceId: "flaky:ptx" });
     await sleep(80);
-    assert.deepEqual(log, ["flaky:f3", "native:f3@PT"], "Piper audio blocked → the browser voice gets a try");
+    assert.deepEqual(log, ["flaky:f5", "native:f5@PT"], "audio blocked → the other engine gets a try");
     flakyError = new Error("model 404");
 
     flakyStarts = true;
     flakyDelay = 10;
     log = [];
-    await A.speak({ text: "f4", lang: "pt-PT" });
+    await A.speak({ text: "f6", voiceId: "flaky:ptx" });
     await sleep(80);
-    assert.deepEqual(log, ["flaky:f4"], "no fallback after part of the text was heard: it would be repeated");
+    assert.deepEqual(log, ["flaky:f6"], "no retry after part of the text was heard: it would be repeated");
     flakyStarts = false;
 
     flakyDelay = 30;
     log = [];
-    await A.speak({ text: "f5", lang: "pt-PT" });
+    await A.speak({ text: "f7", voiceId: "flaky:ptx" });
     A.pause();
     await sleep(80);
-    assert.deepEqual(log, ["flaky:f5"], "no fallback while paused");
+    assert.deepEqual(log, ["flaky:f7"], "no retry while paused");
     assert.equal(A.getSpeaking(), false);
     flakyDelay = 1;
 
-    // 11) no browser voices at all (OBS on Linux): first bundled voice as default, no fallback attempt
+    // 11) no browser voices at all (OBS on Linux): bundled voice for the browser languages, else the first one
     A.dispose();
     nativeVoices = [];
-    setNavigator({ language: "fr-FR", languages: ["fr-FR"] });
+    setNavigator({ language: "cs", languages: ["cs", "en"] });
     log = [];
     await A.speak({ text: "n1" });
     await sleep(60);
-    assert.deepEqual(log, ["eng:n1@de"], "no browser voices → the first bundled voice");
+    assert.deepEqual(log, ["eng:n1@cs"], "no browser voices → the bundled voice for the first browser language");
+    setNavigator({ language: "fr-FR", languages: ["fr-FR"] });
     log = [];
-    await A.speak({ text: "n2", lang: "pt-PT" });
+    await A.speak({ text: "n2" });
+    await sleep(60);
+    assert.deepEqual(log, ["eng:n2@de"], "no bundled voice for the browser language either → the first bundled voice");
+    log = [];
+    await A.speak({ text: "n3", lang: "pt-PT" });
     await sleep(80);
-    assert.deepEqual(log, ["flaky:n2"], "no fallback without browser voices");
+    assert.deepEqual(log, ["flaky:n3"], "no browser voices → nothing to hand the text to");
+    assert.equal(A.getSpeaking(), false);
+
+    // 12) the browser's cloud voices before its local ones; a failing cloud voice hands over to a local one, then to bundled
+    A.dispose();
+    nativeVoices = [
+        { name: "Jakub", lang: "cs-CZ", voiceURI: "jakub", default: false, localService: true },
+        { name: "Vlasta", lang: "cs-CZ", voiceURI: "vlasta", default: false, localService: false },
+        { name: "David", lang: "en-US", voiceURI: "david", default: true, localService: true }];
+    log = [];
+    await A.speak({ text: "k1", lang: "cs-CZ" });
+    await sleep(60);
+    assert.deepEqual(log, ["native:k1@Vlasta"], "cloud voice before the local one");
+    log = [];
+    await A.speak({ text: "k2", lang: "en-GB" });
+    await sleep(60);
+    assert.deepEqual(log, ["native:k2@David"], "a local voice of the language when there is no cloud one");
+    cloudOffline = true;
+    log = [];
+    await A.speak({ text: "k3", lang: "cs-CZ" });
+    await sleep(100);
+    assert.deepEqual(log, ["native:k3@Vlasta", "native:k3@Jakub"], "cloud voice offline → the local voice");
+    log = [];
+    await A.speak({ text: "k4", voiceId: "native:vlasta" });
+    await sleep(100);
+    assert.deepEqual(log, ["native:k4@Vlasta", "native:k4@Jakub"], "also when the cloud voice was asked for by id");
+    nativeError = "synthesis-failed";
+    log = [];
+    await A.speak({ text: "k5", lang: "cs-CZ" });
+    await sleep(120);
+    assert.deepEqual(log, ["native:k5@Vlasta", "native:k5@Jakub", "eng:k5@cs"], "the local voice fails too → the bundled one");
+    nativeError = null;
+    cloudOffline = false;
     assert.equal(A.getSpeaking(), false);
 } finally {
     if (realNavigator)

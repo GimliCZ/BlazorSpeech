@@ -316,12 +316,13 @@ class SpeechController {
 
     /**
      * All voices from all providers, tagged with engine and a unique id.
-     * Voices of bundled engines (e.g. Piper) first, then the browser's own.
+     * The browser's own voices (local and cloud) first, then bundled engines
+     * (e.g. Piper), which fill in what the browser can't say.
      */
     _allVoices() {
         const result = [];
         const providers = [...this.providers.values()];
-        const ordered = [...providers.filter(p => p.id !== NATIVE_ID), ...providers.filter(p => p.id === NATIVE_ID)];
+        const ordered = [...providers.filter(p => p.id === NATIVE_ID), ...providers.filter(p => p.id !== NATIVE_ID)];
         for (const provider of ordered) {
             const voices = safe(provider, "getVoices", () => provider.getVoices(), []);
             if (!Array.isArray(voices)) {
@@ -355,16 +356,16 @@ class SpeechController {
     /**
      * Resolve which voice (and thus which provider) speaks an item.
      * Order: exact id → exact name → language → default voice.
-     * Bundled engines (e.g. Piper) win over the browser's own voices, so the
-     * same voice speaks on every OS and browser; the browser's voices are the
-     * fallback, also at runtime when a bundled engine fails. Language: bundled
-     * exact tag, bundled primary subtag, then native exact, native primary.
+     * The browser's own voices win, its cloud voices before its local ones
+     * (they sound far better). Bundled engines (e.g. Piper) are the backup:
+     * for languages the browser has no voice for (OBS often lacks some), and
+     * at runtime when a voice fails (see _failover). Language: native exact
+     * tag, native primary subtag, bundled exact, bundled primary.
      * null means "native engine, its default voice".
      */
     _resolveVoice(item) {
-        const all = this._allVoices();
-        // A retry after a bundled engine failed (see _next) uses the browser's voices only.
-        const voices = item.nativeFallback ? all.filter(v => v.engine === NATIVE_ID) : all;
+        // A retry after a failure skips what failed (see _failover).
+        const voices = this._allVoices().filter(v => usable(v, item.skip));
 
         if (item.voiceId) {
             const v = voices.find(x => x.id === item.voiceId);
@@ -382,12 +383,12 @@ class SpeechController {
             console.warn(`CLEAN SPEECH: voice '${item.voiceId ?? item.voice}' not found, falling back to language/default.`);
 
         if (item.lang) {
-            const bundled = voices.filter(v => v.engine !== NATIVE_ID);
             const native = voices.filter(v => v.engine === NATIVE_ID);
-            const v = pickByLang(bundled, item.lang, true)
-                ?? pickByLang(bundled, item.lang, false)
-                ?? pickByLang(native, item.lang, true)
-                ?? pickByLang(native, item.lang, false);
+            const bundled = voices.filter(v => v.engine !== NATIVE_ID);
+            const v = pickByLang(native, item.lang, true, true)
+                ?? pickByLang(native, item.lang, false, true)
+                ?? pickByLang(bundled, item.lang, true)
+                ?? pickByLang(bundled, item.lang, false);
             if (v)
                 return v;
         }
@@ -396,30 +397,48 @@ class SpeechController {
     }
 
     /**
-     * Default voice: a bundled voice marked as default, else a bundled voice
-     * for the browser's languages (in their order of preference), else the
-     * browser's own default voice. The first bundled voice only when the
-     * browser has no voices at all (OBS on Linux).
+     * Default voice: the browser's default voice whenever the browser has
+     * voices. Without them (OBS on Linux), a bundled voice marked as default,
+     * else one for the browser's languages (in their order), else the first.
      */
     _defaultVoice(voices) {
-        const bundled = voices.filter(v => v.engine !== NATIVE_ID);
-        if (bundled.length === 0)
+        if (voices.some(v => v.engine === NATIVE_ID))
             return null;
-        const marked = bundled.find(v => v.isDefault);
+        if (voices.length === 0)
+            return null;
+        const marked = voices.find(v => v.isDefault);
         if (marked)
             return marked;
         const nav = globalThis.navigator;
         const languages = nav?.languages?.length ? [...nav.languages] : [nav?.language].filter(Boolean);
         for (const lang of languages) {
-            const v = pickByLang(bundled, lang, true) ?? pickByLang(bundled, lang, false);
+            const v = pickByLang(voices, lang, true) ?? pickByLang(voices, lang, false);
             if (v)
                 return v;
         }
-        // No bundled voice speaks the user's language: the browser's default
-        // voice is the better guess, if the browser has any.
-        if (voices.some(v => v.engine === NATIVE_ID))
+        return voices[0];
+    }
+
+    /**
+     * Redundancy: the item again after `voice` of `engine` failed (voice null =
+     * the browser's default voice), in the same language. A cloud voice needs
+     * the internet, so after one fails the retry skips cloud voices (the same
+     * engine's local voices come next); any other failure skips the engine.
+     * null when nothing left speaks that language: a voice for another
+     * language would only mangle the text.
+     */
+    _failover(item, voice, engine) {
+        const skip = item.skip ?? { engines: [], cloud: false };
+        const next = voice?.isLocalService === false && !skip.cloud
+            ? { engines: skip.engines, cloud: true }
+            : { engines: [...skip.engines, engine], cloud: skip.cloud };
+        const lang = (item.lang ?? voice?.lang)?.replaceAll("_", "-") || undefined;
+        const others = this._allVoices().filter(v => usable(v, next));
+        const speaks = lang ? pickByLang(others, lang, false) : others[0];
+        if (!speaks)
             return null;
-        return bundled[0];
+        // By language from here on: the voice asked for by id/name is the one that failed.
+        return { ...item, lang, voice: undefined, voiceId: undefined, skip: next };
     }
 
     /* ---------- speech ---------- */
@@ -479,9 +498,8 @@ class SpeechController {
         }
 
         const voice = this._resolveVoice(item);
-        const provider = this.providers.get(voice?.engine ?? NATIVE_ID);
-        // Chosen by language or as the default, not asked for by id or name.
-        const automatic = !voice || !((item.voiceId && voice.id === item.voiceId) || (item.voice && voice.name === item.voice));
+        const engine = voice?.engine ?? NATIVE_ID;
+        const provider = item.skip?.engines.includes(engine) ? undefined : this.providers.get(engine);
         if (!provider) {
             console.error("CLEAN SPEECH: no engine available for", item);
             this._next();
@@ -514,16 +532,18 @@ class SpeechController {
                 if (!stopped)
                     console.error(`CLEAN SPEECH: '${provider.id}' failed to speak:`, err);
                 this._current = null;
-                // A bundled engine failed before anything was heard (missing model,
-                // blocked worker, Web Audio blocked until a click, ...): let the
-                // browser's own voice say it instead, once. Where the browser blocks
-                // its own voice too, that try fails with its own error. Not for a
-                // voice the app asked for by id/name, not after part of the text was
-                // heard (it would be repeated), and not while paused.
-                if (!stopped && automatic && !current.started && !this._paused && provider.id !== NATIVE_ID &&
-                    !item.nativeFallback && this._allVoices().some(v => v.engine === NATIVE_ID)) {
-                    console.warn("CLEAN SPEECH: using the browser's own voice instead.");
-                    this.queue.unshift({ ...item, nativeFallback: true });
+                // Failed before anything was heard (a cloud voice offline, no audio
+                // in OBS, a missing Piper model, audio blocked until a click, ...):
+                // another voice says it in the same language (see _failover). Where
+                // that one is blocked too, it fails with its own error.
+                // Not after part of the text was heard (it would be repeated), and
+                // not while paused.
+                const retry = !stopped && !current.started && !this._paused
+                    ? this._failover(item, voice, provider.id)
+                    : null;
+                if (retry) {
+                    console.warn(`CLEAN SPEECH: '${voice?.name ?? provider.id}' failed, trying another voice.`);
+                    this.queue.unshift(retry);
                 }
                 this._next();
             }
@@ -685,17 +705,24 @@ function delay(ms) {
 
 /**
  * Best voice for a BCP-47 tag. exact=true matches the full tag only,
- * exact=false matches the primary language subtag. Default voices win ties.
+ * exact=false matches the primary language subtag. cloudFirst: cloud voices
+ * (isLocalService false) before local ones. Then default voices win ties.
  */
-function pickByLang(voices, lang, exact) {
+function pickByLang(voices, lang, exact, cloudFirst = false) {
     const norm = s => (s ?? "").replaceAll("_", "-").toLowerCase();
     const want = norm(lang);
     const primary = want.split("-")[0];
     const matches = exact
         ? voices.filter(v => norm(v.lang) === want)
         : voices.filter(v => norm(v.lang).split("-")[0] === primary);
-    matches.sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault));
+    const cloud = v => cloudFirst && v.isLocalService === false ? 1 : 0;
+    matches.sort((a, b) => cloud(b) - cloud(a) || Number(!!b.isDefault) - Number(!!a.isDefault));
     return matches[0] ?? null;
+}
+
+/** Whether a voice may speak an item that skips `skip` (see _failover). */
+function usable(voice, skip) {
+    return !skip || !(skip.engines.includes(voice.engine) || (skip.cloud && voice.isLocalService === false));
 }
 
 /** Shared controller (one per page, also across .js/.min.js module instances). */

@@ -160,12 +160,14 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
             if (voices is null || voices.Length == 0)
                 return Array.Empty<VoiceInfo>();
 
-            // Bundled engines (e.g. Piper) first, like the voice selection in JS.
+            // In the order the JS voice selection prefers them: the browser's own
+            // voices first, its cloud voices before its local ones; bundled
+            // engines (e.g. Piper) are the backup and come last.
             return voices
                 .Select(dto => new VoiceInfo(dto))
-                .OrderBy(v => v.Engine == "native")
+                .OrderBy(v => v.Engine != "native")
+                .ThenBy(v => v.IsLocalService)
                 .ThenByDescending(v => v.IsDefault)
-                .ThenByDescending(v => v.IsLocalService)
                 .ThenBy(v => v.LanguageTag)
                 .ToList()
                 .AsReadOnly();

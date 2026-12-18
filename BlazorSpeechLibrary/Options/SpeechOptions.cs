@@ -10,8 +10,9 @@ public sealed record SpeechOptions
     /// <summary>
     ///     Voice name. Prefer <see cref="VoiceId" />: names can repeat across engines.
     ///     With neither set (or not found), the voice is chosen by <see cref="Language" />,
-    ///     else the default voice is used: a bundled engine's voice (e.g. Piper) for the
-    ///     browser's language when one is installed, otherwise the browser's default voice.
+    ///     else the browser's default voice is used. Bundled engines (e.g. Piper) speak only when
+    ///     the browser has no voice for the language, has no voices at all (OBS on Linux), or
+    ///     its voice fails before anything is heard.
     /// </summary>
     public string? VoiceName { get; init; }
 
@@ -38,8 +39,8 @@ public sealed record SpeechOptions
 
     /// <summary>
     ///     Language/locale (BCP 47 tag, e.g. "en-US"). Picks the voice when no voice is given or
-    ///     found: bundled engines' voices (e.g. Piper) first, so the voice is the same on every OS,
-    ///     then the browser's own voices.
+    ///     found: the browser's own voices first (cloud before local), then bundled engines' voices
+    ///     (e.g. Piper) for languages the browser can't speak.
     /// </summary>
     public string? Language { get; init; }
 
