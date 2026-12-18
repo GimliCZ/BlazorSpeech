@@ -1,7 +1,8 @@
 # BlazorSpeech example
 
 The one example app of this repository. It uses the library (with its built-in
-Piper engine) and both voice packages straight from the source, so it always
+Piper engine) and four voice packages (Czech: Jirka, Kasandra; English:
+LJSpeech, Norman) straight from the source, so it always
 shows the current code. Use it to try the voices and to test them in OBS,
 Chrome, Edge and Firefox on any OS.
 
@@ -9,7 +10,7 @@ Chrome, Edge and Firefox on any OS.
 
 Needs the .NET 10 SDK, Node.js 18+ with npm, and internet access on the first
 build (it downloads the voices from Hugging Face and the WebAssembly runtime
-from npm, about 150 MB together; later builds work offline).
+from npm, about 280 MB together; later builds work offline).
 
 ```sh
 dotnet run --project BlazorSpeechExample
@@ -27,9 +28,10 @@ The app listens on http://localhost:5158.
   (only in the Development environment, which `dotnet run` uses).
 
 The automatic test lists all voices (the browser's own and Piper's), loads
-both Piper models, then speaks: Piper Czech, Piper English, the browser's
+the Jirka and LJSpeech models, then speaks: Piper Czech, Piper English, Piper
+Kasandra and Norman (their models load when they speak), the browser's
 English and Czech voices (skipped when missing), a sentence chosen only by
-language `cs-CZ` (must be Piper's Jirka even when the system has a Czech
+language `cs-CZ` (must be a Piper voice even when the system has a Czech
 voice: bundled voices come first), one with neither voice nor language (for
 the browser's first language that any voice speaks: Piper if it speaks it,
 else the browser's own voice), Piper with rate 1.5 and pitch 1.2, a long Czech

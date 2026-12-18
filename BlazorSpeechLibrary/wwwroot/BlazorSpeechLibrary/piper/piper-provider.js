@@ -197,7 +197,7 @@ export class PiperProvider {
     }
 
     getVoices() {
-        return [...this._voices.values()].map(v => ({
+        return this._sortedVoices().map(v => ({
             name: v.name,
             lang: v.lang,
             voiceUri: v.key,
@@ -306,8 +306,17 @@ export class PiperProvider {
 
     /* ---------- internals ---------- */
 
+    /**
+     * Voices sorted by key. Voice packages register in no fixed order, and the
+     * first voice of a language is the one a language picks, so the order must
+     * not depend on who registered first (cs-CZ → Jirka before Kasandra).
+     */
+    _sortedVoices() {
+        return [...this._voices.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    }
+
     _fallbackVoice(lang) {
-        const voices = [...this._voices.values()];
+        const voices = this._sortedVoices();
         const primary = (lang ?? "").replaceAll("_", "-").toLowerCase().split("-")[0];
         return voices.find(v => primary && v.lang.toLowerCase().split("-")[0] === primary)
             ?? voices.find(v => v.isDefault)

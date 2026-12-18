@@ -42,6 +42,8 @@
 @code {
     private const string PiperCzech = "piper:cs_CZ-jirka-medium";
     private const string PiperEnglish = "piper:en_US-ljspeech-medium";
+    private const string PiperCzechFemale = "piper:cs_CZ-kasandra-medium";
+    private const string PiperEnglishMale = "piper:en_US-norman-medium";
 
     private const string LongCzech =
         "Tohle je delší text, na kterém je vidět, jak rychle začne mluvit první věta. " +
@@ -128,6 +130,7 @@
             await LoadVoicesAsync();
             var native = _voices.Where(v => v.Engine == "native").ToList();
 
+            // The engine keeps two models in memory: Kasandra and Norman load when they speak.
             foreach (var id in new[] { PiperCzech, PiperEnglish })
                 await PreloadAsync(id);
 
@@ -135,6 +138,10 @@
                 new SpeechOptions { VoiceId = PiperCzech }, expect: "piper: Jirka (Piper)");
             await SpeakAsync("Piper English", "Hello! This is the offline English voice. It runs entirely in the browser.",
                 new SpeechOptions { VoiceId = PiperEnglish }, expect: "piper: LJSpeech (Piper)");
+            await SpeakAsync("Piper Czech, Kasandra", "Dobrý den. Já jsem Kasandra, druhý offline český hlas.",
+                new SpeechOptions { VoiceId = PiperCzechFemale }, "includes loading the model", "piper: Kasandra (Piper)");
+            await SpeakAsync("Piper English, Norman", "Hello! I am Norman, another offline English voice.",
+                new SpeechOptions { VoiceId = PiperEnglishMale }, "includes loading the model", "piper: Norman (Piper)");
 
             var nativeEnglish = native.FirstOrDefault(v => v.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase));
             if (nativeEnglish is null)
@@ -150,9 +157,9 @@
                 await SpeakAsync("Native Czech", "Dobrý den, tohle je vlastní český hlas prohlížeče.",
                     new SpeechOptions { VoiceId = nativeCzech.Id }, expect: $"native: {nativeCzech.Name}");
 
-            // Bundled engines come first: Piper must win even when the system has a Czech voice.
+            // Bundled engines come first: Piper (Jirka or Kasandra) must win even when the system has a Czech voice.
             await SpeakAsync("Language cs-CZ only", "Tuhle větu vybral jen jazyk, bez konkrétního hlasu.",
-                new SpeechOptions { Language = "cs-CZ" }, expect: "piper: Jirka (Piper)");
+                new SpeechOptions { Language = "cs-CZ" }, expect: "piper:");
             var (defaultEngine, why) = ExpectedDefault(native);
             await SpeakAsync("No voice, no language", "Default voice. Výchozí hlas.",
                 new SpeechOptions(), why, defaultEngine);

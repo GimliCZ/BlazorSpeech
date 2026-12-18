@@ -143,6 +143,9 @@ Chrome's Google voices; they need internet), then its local (system) voices.
 the list.
 
 - `VoiceId` (or `VoiceName`) picks exactly that voice, from any engine.
+- Bundled Piper voices are listed by key, so with several voices for one
+  language the first key wins (`cs_CZ-jirka-medium` before
+  `cs_CZ-kasandra-medium`), however the packages happen to register.
 - Otherwise `Language` picks a bundled voice (exact tag, then the same language
   in another region, so `en-GB` gets an `en-US` Piper voice even when the
   system has a British one), else one of the browser's voices (exact tag, then
@@ -190,6 +193,8 @@ package that registers itself when Blazor starts (a Blazor JS initializer):
 dotnet add package BlazorSpeech.Voice.cs_CZ-jirka-medium
 dotnet add package BlazorSpeech.Voice.en_US-ljspeech-medium
 ```
+There are 58 voices in 40 languages, all under free licenses (public domain,
+CC0, CC BY, CC BY-SA, ...): see [voices/VOICES.md](voices/VOICES.md).
 The voice then appears in `GetVoicesAsync()` with `Engine == "piper"` and
 `Id == "piper:cs_CZ-jirka-medium"`. Speak with it like any other voice
 (`SpeechOptions.VoiceId`), or let `SpeechOptions.Language` pick it.
