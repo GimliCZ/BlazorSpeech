@@ -223,13 +223,25 @@ A voice file is trusted only by its content, never by where it came from:
 - The cache (Cache API, `blazorspeech-piper-v1`) holds only verified files,
   keyed by their hash, and every read hashes the file again: a changed or
   damaged entry is deleted and downloaded again.
-- Requests carry no cookies and no referrer. Hugging Face sees the user's IP
-  address and which voice is downloaded; nothing else.
+- Requests to Hugging Face carry no cookies and no referrer, and a download
+  that stalls for 30 s fails (the next voice takes over). Hugging Face still
+  sees the user's IP address, browser (User-Agent), the app's origin (the
+  `Origin` header of every cross-origin request) and which voice is
+  downloaded. To avoid that, serve the voices yourself (below) or opt out.
 - The config is validated (types and ranges of the fields the engine uses) and
   the model is parsed by ONNX Runtime in a worker. Before a hash is pinned,
   `voices/tools/pin-voices.mjs` checks each file against piper-voices' own
   size, MD5 and Git LFS SHA-256, and audits the model (standard ONNX operators
   only, no external data, no custom functions). See [voices/README.md](voices/README.md).
+
+Catalog voices are listed in every app and, like all bundled voices, come
+first when a language or no voice is given, so the first sentence in a
+language may wait for a download. To opt out of the catalog (no request to
+Hugging Face ever), run this before `blazor.web.js`; voices you add yourself
+still work:
+```html
+<script>globalThis.BlazorSpeechPiperCatalog = false;</script>
+```
 
 Apps with a Content Security Policy need `connect-src https://huggingface.co
 https://*.hf.co` for the downloads. To serve the voices yourself (an offline

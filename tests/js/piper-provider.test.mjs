@@ -33,17 +33,28 @@ p.addVoice({ ...voice("en_US-x-medium", "X", "en-US"), modelSha256: hex.toUpperC
 assert.equal(p._voices.get("en_US-x-medium").model.sha256, hex, "hash normalized to lower case");
 p.addVoice({ key: "own", name: "Own", lang: "en", modelUrl: "/v/own.onnx", configUrl: "/v/own.onnx.json" });
 assert.equal(p._voices.get("own").model.url, "https://app.example/v/own.onnx", "same origin without hashes is fine");
+p.addVoice({ key: "blob", name: "Blob", lang: "en", modelUrl: "blob:https://app.example/1", configUrl: "blob:https://app.example/2" });
+assert.ok(p._voices.has("blob"), "same-origin blob: URLs (a file the user picked) work");
+assert.throws(() => p.addVoice({ key: "b2", name: "B2", lang: "en", modelUrl: "blob:https://other.example/1", configUrl: "/x.json", modelSha256: hex, configSha256: hex }), /http\(s\) URL or on this origin/);
 
 // The catalog: every voice registered, URLs on the pinned revision, hashes passed to the worker.
 assert.ok(PIPER_VOICES_BASE_URL.startsWith("https://huggingface.co/rhasspy/piper-voices/resolve/") && /\/[0-9a-f]{40}\/$/.test(PIPER_VOICES_BASE_URL), "pinned to a commit");
 assert.throws(() => PIPER_VOICES.push({}), TypeError, "catalog is frozen");
 if (PIPER_VOICES.length === 0) {
+    // Fails once voices/catalog.json is pinned but piper-voices.js was not regenerated (voice-catalog.test.mjs).
     console.log("note: voice catalog not pinned yet; catalog checks skipped");
 } else {
+    // An own voice added before the catalog (a page script that ran before Blazor started) is kept.
+    const ownFirst = PIPER_VOICES[1];
+    p.addVoice({ key: ownFirst.key, name: "Own first", lang: "en", modelUrl: "/own.onnx", configUrl: "/own.onnx.json" });
     p.addCatalogVoices();
+    assert.equal(p._voices.get(ownFirst.key).name, "Own first");
+    p.removeVoice(ownFirst.key);
+    p.addCatalogVoices([ownFirst.key]);
     assert.ok(PIPER_VOICES.length > 0);
     for (const entry of PIPER_VOICES) {
         const d = p._voices.get(entry.key);
+        if (entry === ownFirst && !d) continue;
         assert.ok(d, entry.key);
         assert.equal(d.model.url, new URL(entry.path + ".onnx", PIPER_VOICES_BASE_URL).href);
         assert.equal(d.config.sha256, entry.config.sha256);

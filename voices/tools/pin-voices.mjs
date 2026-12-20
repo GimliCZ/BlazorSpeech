@@ -7,7 +7,9 @@
 // where trust is decided: run it on a trusted machine and review the diff of
 // catalog.json like code.
 //
-// For each voice it downloads <key>.onnx and <key>.onnx.json and checks:
+// For each voice it records the revision it was pinned at ("pinned"), so
+// scaffold-voices.mjs refuses hashes taken at another revision. It downloads
+// <key>.onnx and <key>.onnx.json and checks:
 //   - size and MD5 against voices.json at the same revision;
 //   - for the model on huggingface.co, SHA-256 and size against the Git LFS
 //     pointer Hugging Face reports (X-Linked-ETag / X-Linked-Size), a second
@@ -19,10 +21,12 @@
 // passed. Needs huggingface.co (or PIPER_VOICES_BASE_URL for a mirror, used in
 // tests); downloads about 4 GB for the whole catalog, one file at a time.
 //
-// Usage: node voices/tools/pin-voices.mjs [--only <key>,<key>] [--root <repo root>]
+// Usage: node voices/tools/pin-voices.mjs [--only <key>,<key>] [--root <repo root>] [--trust-mirror]
 //        then node voices/tools/scaffold-voices.mjs
 // Environment:
-//   PIPER_VOICES_BASE_URL  replaces https://huggingface.co/rhasspy/piper-voices/resolve
+//   PIPER_VOICES_BASE_URL  replaces https://huggingface.co/rhasspy/piper-voices/resolve;
+//                          needs --trust-mirror, because the LFS check against
+//                          Hugging Face is then not possible
 //   NODE_USE_ENV_PROXY=1   makes Node's fetch use HTTP(S)_PROXY (Node 22.21+)
 
 import { createHash } from "node:crypto";
@@ -102,6 +106,11 @@ async function main() {
         fail("catalog.json \"revision\" must be a full commit id");
 
     const custom = !!process.env.PIPER_VOICES_BASE_URL;
+    if (custom && !args.includes("--trust-mirror"))
+        fail("PIPER_VOICES_BASE_URL is set: a mirror can't be checked against Hugging Face's Git LFS SHA-256, " +
+            "so the pinned hashes would rest on the mirror alone. Unset it, or pass --trust-mirror if you trust it.");
+    if (custom)
+        console.warn("pin-voices: warning: --trust-mirror: the Git LFS SHA-256 check against Hugging Face is skipped");
     const base = `${(process.env.PIPER_VOICES_BASE_URL || DEFAULT_BASE).replace(/\/+$/, "")}/${revision}`;
     const voicesJson = JSON.parse((await download(`${base}/voices.json`)).toString("utf8"));
 
@@ -156,6 +165,7 @@ async function main() {
             record[kind] = { sha256, size: data.length };
         }
         voice.path = path;
+        voice.pinned = revision;
         voice.model = record.model;
         voice.config = record.config;
         console.log(`pin-voices: [${index + 1}/${targets.length}] ${voice.key} ${record.model.sha256.slice(0, 12)}… ${(record.model.size / 1048576).toFixed(1)} MB`);

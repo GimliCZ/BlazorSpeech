@@ -31,6 +31,7 @@ function makeRepo(voices, revision = REV) {
 }
 
 const pin = key => ({
+    pinned: REV,
     path: `${key.slice(0, 2)}/${key.split("-")[0]}/x/medium/${key}`,
     model: { sha256: "a".repeat(64), size: 1000 },
     config: { sha256: "b".repeat(64), size: 10 }
@@ -82,6 +83,9 @@ for (const [voices, revision, why] of [
     [[{ ...pinned(cs), config: { sha256: "b".repeat(64), size: 0 } }], REV, /config needs sha256 and size/],
     [[{ ...pinned(cs), path: "cs/../../evil/cs_CZ-jirka-medium" }], REV, /relative piper-voices path/],
     [[{ ...pinned(cs), path: "cs/cs_CZ/jirka/medium/other" }], REV, /ending in the key/],
+    [[{ ...pinned(cs), path: "cs/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo/resolve/main/x/cs_CZ-jirka-medium" }], REV, /plain names/],
+    [[{ ...pinned(cs), path: "http:evil.example/cs_CZ-jirka-medium" }], REV, /plain names/],
+    [[{ ...pinned(cs), pinned: "f".repeat(40) }], REV, /not at the catalog's revision/],
     [[pinned(cs)], "main", /full piper-voices commit id/]
 ]) {
     const root = makeRepo(voices, revision);

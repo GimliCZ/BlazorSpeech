@@ -2,6 +2,10 @@
 // of the built-in catalog when Blazor starts. Nothing is downloaded here; a
 // voice is fetched (and verified by SHA-256) only when it is first used or
 // preloaded. See BlazorSpeechLibrary/piper/piper-provider.js.
+//
+// Opt-out (no catalog voices, so nothing is ever requested from Hugging Face):
+// set globalThis.BlazorSpeechPiperCatalog = false in a script that runs before
+// blazor.web.js. Voices the app adds itself are unaffected.
 
 let started = false;
 
@@ -9,6 +13,8 @@ async function start() {
     if (started)
         return;
     started = true;
+    if (globalThis.BlazorSpeechPiperCatalog === false)
+        return;
     try {
         const { addPiperCatalogVoices } = await import("./BlazorSpeechLibrary/piper/piper-provider.js");
         addPiperCatalogVoices();

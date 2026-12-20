@@ -91,7 +91,7 @@ function validate(data) {
                     fail(`${v.key}: an included voice needs "${field}"`);
             if (v.base && !Object.hasOwn(BASE_LICENSES, v.base))
                 fail(`${v.key}: unknown base "${v.base}": add its license to BASE_LICENSES in scaffold-voices.mjs`);
-            checkPin(v);
+            checkPin(v, data.revision);
             if (/["\\<>&]/.test(v.name))
                 fail(`${v.key}: "name" must not contain quotes, backslashes or markup characters`);
         } else if (v.status === "exclude") {
@@ -121,14 +121,20 @@ function languageName(tag) {
     return new Intl.DisplayNames(["en"], { type: "language" }).of(tag) ?? tag;
 }
 
-/** An included voice needs path, model and config from pin-voices.mjs. */
-function checkPin(v) {
+/** An included voice needs path, model and config from pin-voices.mjs, taken at the catalog's revision. */
+function checkPin(v, revision) {
     const unpinned = `${v.key}: not pinned (run node voices/tools/pin-voices.mjs --only ${v.key})`;
     if (typeof v.path !== "string" || !v.path)
         fail(unpinned);
+    // Plain names only: no "%", ":", "?", "#" or dot segments that could make the URL leave the pinned revision.
     const segments = v.path.split("/");
-    if (segments.length < 2 || segments.some(s => !s || s === "." || s === "..") || segments.at(-1) !== v.key)
-        fail(`${v.key}: "path" must be a relative piper-voices path ending in the key`);
+    if (segments.length < 2 || segments.some(s => !/^[\p{L}\p{N}_.\-]+$/u.test(s) || /^\.+$/.test(s)) || segments.at(-1) !== v.key)
+        fail(`${v.key}: "path" must be a relative piper-voices path of plain names, ending in the key`);
+    const base = `https://huggingface.co/rhasspy/piper-voices/resolve/${revision}/`;
+    if (!new URL(`${v.path}.onnx`, base).href.startsWith(base))
+        fail(`${v.key}: "path" leaves the pinned revision`);
+    if (v.pinned !== revision)
+        fail(`${v.key}: pinned at ${v.pinned ?? "no revision"}, not at the catalog's revision ${revision} (run pin-voices.mjs again)`);
     for (const kind of ["model", "config"]) {
         const f = v[kind];
         if (!f || !/^[0-9a-f]{64}$/.test(f.sha256 ?? "") || !Number.isSafeInteger(f.size) || f.size <= 0)

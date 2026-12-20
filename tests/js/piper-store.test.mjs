@@ -76,7 +76,8 @@ const file = { url: "https://hf.example/m.onnx", sha256: sha(model), size: model
     assert.deepEqual(bytes, model);
     assert.equal(fetch.calls.length, 1);
     const init = fetch.calls[0].init;
-    assert.equal(init.credentials, "omit", "no cookies to the voice host");
+    assert.equal(init.credentials, "same-origin", "no cookies to another origin");
+    assert.equal(init.cache, "no-store", "HTTP cache bypassed when the Cache API keeps the file");
     assert.equal(init.referrerPolicy, "no-referrer", "the page's URL is not sent");
     assert.deepEqual(await store.loadFile(file, { caches, fetch }), model);
     assert.equal(fetch.calls.length, 1, "served from the cache");
@@ -131,10 +132,34 @@ const file = { url: "https://hf.example/m.onnx", sha256: sha(model), size: model
     await assert.rejects(store.loadFile(file, { caches: null, fetch: fakeFetch({ [file.url]: enc.encode("x") }) }));
     const broken = { open: async () => { throw new Error("SecurityError"); } };
     assert.deepEqual(await store.loadFile(file, { caches: broken, fetch }), model);
+    assert.equal(fetch.calls[0].init.cache, "default", "without the Cache API the HTTP cache is used");
     // a file without hash (own same-origin voice) is never cached
     const caches = new FakeCaches();
     await store.loadFile({ url: file.url }, { caches, fetch });
     assert.equal(caches.caches.size, 0);
+}
+
+{
+    // a stalled download fails instead of hanging; the stall timer restarts on every chunk
+    const stalling = async (url, init) => new Response(new ReadableStream({
+        start(c) { c.enqueue(new Uint8Array(10)); },
+        cancel() {}
+    }));
+    const t0 = Date.now();
+    await assert.rejects(store.loadFile(file, { caches: null, fetch: stalling, stallTimeoutMs: 200 }), /download stalled/);
+    assert.ok(Date.now() - t0 < 2000);
+    const hangingFetch = (url, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+    await assert.rejects(store.loadFile(file, { caches: null, fetch: hangingFetch, stallTimeoutMs: 100 }), /download stalled/);
+    const slow = async () => new Response(new ReadableStream({
+        async start(c) {
+            for (let i = 0; i < model.length; i += 300) {
+                await new Promise(r => setTimeout(r, 60));
+                c.enqueue(model.slice(i, i + 300));
+            }
+            c.close();
+        }
+    }));
+    assert.deepEqual(await store.loadFile(file, { caches: null, fetch: slow, stallTimeoutMs: 150 }), model, "slow but steady is fine");
 }
 
 // ---------- voice config ----------
@@ -228,7 +253,7 @@ const server = createServer((req, res) => {
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 const env = { PIPER_VOICES_BASE_URL: `http://127.0.0.1:${server.address().port}` };
 const run = args => new Promise(resolve => {
-    const child = spawn(process.execPath, [join(tools, "pin-voices.mjs"), ...args], { env: { ...process.env, ...env } });
+    const child = spawn(process.execPath, [join(tools, "pin-voices.mjs"), "--trust-mirror", ...args], { env: { ...process.env, ...env } });
     let out = "";
     child.stdout.on("data", d => out += d);
     child.stderr.on("data", d => out += d);
@@ -250,7 +275,17 @@ try {
     assert.deepEqual(pinned[0].model, { sha256: sha(goodModel), size: goodModel.length });
     assert.deepEqual(pinned[0].config, { sha256: sha(goodConfig), size: goodConfig.length });
     assert.equal(pinned[1].path, "pt/pt_PT/tugão/medium/pt_PT-tugão-medium", "keys with diacritics");
+    assert.equal(pinned[0].pinned, REV, "records the revision");
     assert.equal(pinned[2].model, undefined, "excluded voices are not pinned");
+    // a mirror without --trust-mirror is refused
+    r = await new Promise(resolve => {
+        const child = spawn(process.execPath, [join(tools, "pin-voices.mjs"), "--root", root], { env: { ...process.env, ...env } });
+        let out = "";
+        child.stderr.on("data", d => out += d);
+        child.on("close", code => resolve({ code, out }));
+    });
+    assert.equal(r.code, 1);
+    assert.match(r.out, /--trust-mirror/);
     rmSync(root, { recursive: true, force: true });
 
     // a hostile model, an unsupported config, a file that differs from voices.json: nothing is written

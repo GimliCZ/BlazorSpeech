@@ -32,7 +32,9 @@ so they are where trust is placed:
   a model that is not a well-formed ONNX file, uses operators outside the
   standard ONNX domain, refers to external data or defines functions
   (`onnx-audit.mjs`); a config the engine would refuse. `catalog.json` is
-  written only when every voice passed.
+  written only when every voice passed. Each pin records the revision it was
+  taken at (`pinned`); `scaffold-voices.mjs` refuses a pin from another
+  revision, and a `path` that is not a plain relative path.
 - The revision is a full commit id, so the URLs always name the same files.
   Voices do disappear from `main` (e.g. at a speaker's request), which is why
   the catalog never follows a branch.
@@ -76,6 +78,8 @@ Browsers keep old files in their cache until `prunePiperCache()` (JS) or
 
 `PIPER_VOICES_BASE_URL` replaces `https://huggingface.co/rhasspy/piper-voices/resolve`
 for the tools (a mirror with the same layout, or a local server in tests).
+`pin-voices.mjs` then needs `--trust-mirror`, because the Git LFS check against
+Hugging Face can't be done and the hashes rest on the mirror alone.
 Proxies from `HTTPS_PROXY`/`NO_PROXY` are used on Node 22.21+ with
 `NODE_USE_ENV_PROXY=1`.
 

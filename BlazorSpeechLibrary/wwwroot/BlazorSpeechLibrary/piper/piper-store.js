@@ -6,8 +6,9 @@
 // from voices/catalog.json), so a changed file on the server, a proxy, a
 // redirect or a tampered cache entry can only make loading fail, never load
 // different bytes.
-//  - Network: no cookies, no referrer, no HTTP cache; the body is read with a
-//    hard size limit (the expected size) and hashed before anything uses it.
+//  - Network: no cookies to other origins, no referrer, a stall timeout; the
+//    body is read with a hard size limit (the expected size) and hashed before
+//    anything uses it.
 //  - Cache: only files whose hash was verified are stored, under a key derived
 //    from the hash. Every read hashes the bytes again; a mismatch deletes the
 //    entry and downloads the file again.
@@ -20,6 +21,9 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 /** Upper bounds for files without an expected size. */
 export const MAX_UNKNOWN_SIZE = { model: 512 * 1024 * 1024, config: 1024 * 1024 };
+
+/** A download that receives no bytes for this long is aborted (stalled connection, captive portal). */
+export const STALL_TIMEOUT_MS = 30000;
 
 export class IntegrityError extends Error {}
 
@@ -50,7 +54,10 @@ export async function loadFile(file, options = {}) {
             return cached;
     }
 
-    const bytes = await download(fetchFn, file.url, size ?? MAX_UNKNOWN_SIZE[kind], size !== undefined, options.onProgress);
+    // Bypass the HTTP cache only when the verified bytes go into the Cache API,
+    // so files that can't be cached here still benefit from the HTTP cache.
+    const bytes = await download(fetchFn, file.url, size ?? MAX_UNKNOWN_SIZE[kind], size !== undefined,
+        options.onProgress, cache ? "no-store" : "default", options.stallTimeoutMs ?? STALL_TIMEOUT_MS);
     if (sha256) {
         const actual = await sha256Hex(bytes);
         if (actual !== sha256)
@@ -146,59 +153,88 @@ async function writeCached(cache, sha256, bytes) {
 
 /* ---------- network ---------- */
 
-async function download(fetchFn, url, limit, exact, onProgress) {
-    let response;
+async function download(fetchFn, url, limit, exact, onProgress, cacheMode, stallTimeoutMs) {
+    const controller = new AbortController();
+    let stalled = false;
+    let timer;
+    const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            stalled = true;
+            controller.abort();
+        }, stallTimeoutMs);
+    };
+    const failure = err => new Error(stalled
+        ? `${url}: download stalled (no data for ${Math.round(stallTimeoutMs / 1000)} s)`
+        : `${url}: download failed (${err?.message ?? err})`);
+    arm();
     try {
-        response = await fetchFn(url, {
-            credentials: "omit",
-            referrerPolicy: "no-referrer",
-            cache: "no-store",
-            redirect: "follow"
-        });
+        return await receive();
     } catch (err) {
-        throw new Error(`${url}: download failed (${err?.message ?? err})`);
-    }
-    if (!response.ok)
-        throw new Error(`${url}: HTTP ${response.status}`);
-
-    const declared = Number(response.headers.get("Content-Length"));
-    if (Number.isFinite(declared) && declared > limit) {
-        await response.body?.cancel().catch(() => {});
-        throw new IntegrityError(`${url}: ${declared} bytes is more than the expected ${limit}`);
+        if (!stalled && (err instanceof IntegrityError || err?.httpStatus))
+            throw err;
+        throw failure(err);
+    } finally {
+        clearTimeout(timer);
     }
 
-    const tooBig = received => new IntegrityError(`${url}: more than the expected ${limit} bytes`);
-    let bytes;
-    if (!response.body) {
-        bytes = new Uint8Array(await response.arrayBuffer());
-        if (bytes.length > limit)
-            throw tooBig();
-    } else {
-        const reader = response.body.getReader();
-        const parts = [];
-        let received = 0;
-        for (;;) {
-            const { done, value } = await reader.read();
-            if (done)
-                break;
-            received += value.length;
-            if (received > limit) {
-                await reader.cancel().catch(() => {});
-                throw tooBig(received);
+    async function receive() {
+        const response = await fetchFn(url, {
+            // Cookies only for the app's own origin (e.g. self-hosted voices behind a login), never for Hugging Face.
+            credentials: "same-origin",
+            referrerPolicy: "no-referrer",
+            cache: cacheMode,
+            redirect: "follow",
+            signal: controller.signal
+        });
+        arm();
+        if (!response.ok)
+            throw Object.assign(new Error(`${url}: HTTP ${response.status}`), { httpStatus: response.status });
+
+        const declared = Number(response.headers.get("Content-Length"));
+        if (Number.isFinite(declared) && declared > limit) {
+            await response.body?.cancel().catch(() => {});
+            throw new IntegrityError(`${url}: ${declared} bytes is more than the expected ${limit}`);
+        }
+
+        const tooBig = () => new IntegrityError(`${url}: more than the expected ${limit} bytes`);
+        let bytes;
+        if (!response.body) {
+            bytes = new Uint8Array(await response.arrayBuffer());
+            if (bytes.length > limit)
+                throw tooBig();
+        } else {
+            const reader = response.body.getReader();
+            // A stream that ignores the abort signal still ends here.
+            controller.signal.addEventListener("abort", () => reader.cancel().catch(() => {}), { once: true });
+            const parts = [];
+            let received = 0;
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (stalled)
+                    throw new Error("stalled");
+                if (done)
+                    break;
+                arm();
+                received += value.length;
+                if (received > limit) {
+                    await reader.cancel().catch(() => {});
+                    throw tooBig();
+                }
+                parts.push(value);
+                onProgress?.(received, exact ? limit : undefined);
             }
-            parts.push(value);
-            onProgress?.(received, exact ? limit : undefined);
+            bytes = new Uint8Array(received);
+            let offset = 0;
+            for (const part of parts) {
+                bytes.set(part, offset);
+                offset += part.length;
+            }
         }
-        bytes = new Uint8Array(received);
-        let offset = 0;
-        for (const part of parts) {
-            bytes.set(part, offset);
-            offset += part.length;
-        }
+        if (exact && bytes.length !== limit)
+            throw new IntegrityError(`${url}: ${bytes.length} bytes, expected ${limit}`);
+        return bytes;
     }
-    if (exact && bytes.length !== limit)
-        throw new IntegrityError(`${url}: ${bytes.length} bytes, expected ${limit}`);
-    return bytes;
 }
 
 /* ---------- SHA-256 ---------- */

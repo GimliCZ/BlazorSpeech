@@ -124,16 +124,26 @@ export class PiperProvider {
 
     /**
      * Register voices of the built-in catalog (all of them by default). They
-     * download on first use; see the header of this file.
+     * download on first use; see the header of this file. A voice the app
+     * added itself under a catalog key is kept (remove it first to replace it).
      * @param {string[]} [keys] - only these catalog keys
      */
     addCatalogVoices(keys) {
         this._throwIfDisposed();
         const wanted = keys ? new Set(keys) : null;
+        const base = this._options.voiceBaseUrl;
         for (const entry of PIPER_VOICES) {
             if (wanted && !wanted.has(entry.key))
                 continue;
-            const url = file => new URL(entry.path + file, this._options.voiceBaseUrl).href;
+            if (this._voices.has(entry.key) && !this._catalogKeys.has(entry.key))
+                continue;
+            const url = file => {
+                const href = new URL(entry.path + file, base).href;
+                // The catalog's paths are plain relative paths; never leave the pinned revision.
+                if (!href.startsWith(base))
+                    throw new Error(`Piper catalog voice '${entry.key}': path leaves ${base}`);
+                return href;
+            };
             this.addVoice({
                 key: entry.key,
                 name: entry.name,
@@ -400,8 +410,11 @@ export class PiperProvider {
     /** { url, sha256?, size? } of a voice's model or config, validated. */
     _file(voice, kind) {
         const url = absoluteUrl(voice[`${kind}Url`]);
-        if (!/^https?:$/.test(new URL(url).protocol))
-            throw new Error(`Piper voice '${voice.key}': ${kind}Url must be an http(s) URL`);
+        // Same-origin URLs of any scheme (blob:, app:// in Blazor Hybrid); others only http(s).
+        const parsed = new URL(url);
+        const origin = globalThis.location?.origin;
+        if (!/^https?:$/.test(parsed.protocol) && !(origin && origin !== "null" && parsed.origin === origin))
+            throw new Error(`Piper voice '${voice.key}': ${kind}Url must be an http(s) URL or on this origin`);
         const file = { url };
         const sha256 = voice[`${kind}Sha256`];
         if (sha256 !== undefined) {
