@@ -16,6 +16,7 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
         typeof(BrowserSpeechSynthesizer).Assembly.GetName().Name ?? "BlazorSpeechLibrary";
 
     private readonly Lazy<Task<IJSObjectReference>> _moduleTask;
+    private string? _clientToken;
     private bool _disposed;
     private DotNetObjectReference<BrowserSpeechSynthesizer>? _objectReference;
     private Func<bool, Task>? _speakingStateChangedHandler;
@@ -30,9 +31,25 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
         var jsPath = opts.CustomJavaScriptPath
                      ?? $"./_content/{AssemblyName}/BlazorSpeechLibrary/{opts.JavaScriptFileName}";
 
-        _moduleTask = new Lazy<Task<IJSObjectReference>>(() =>
-            jsRuntime.InvokeAsync<IJSObjectReference>("import", jsPath).AsTask());
+        _moduleTask = new Lazy<Task<IJSObjectReference>>(() => LoadModuleAsync(jsRuntime, jsPath));
     }
+
+    private async Task<IJSObjectReference> LoadModuleAsync(IJSRuntime jsRuntime, string jsPath)
+    {
+        var module = await jsRuntime.InvokeAsync<IJSObjectReference>("import", jsPath);
+        // Every synthesizer on the page shares one controller in JS; the token tells it
+        // when the last of them is gone.
+        try
+        {
+            _clientToken = await module.InvokeAsync<string>("attach");
+        }
+        catch (JSException)
+        {
+            // A custom script from an older version: it still speaks, but can't count its users.
+        }
+        return module;
+    }
+
     /// <summary>
     ///     Event fired when speaking state changes
     /// </summary>
@@ -288,24 +305,23 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
 
         _disposed = true;
 
-        // Unsubscribe from JS events first
-        await UnsubscribeFromSpeakingStateAsync();
-
-        // Clear event handlers
         _speakingStateChangedHandler = null;
 
         try
         {
+            // A subscription still being created sees _disposed and releases itself.
+            if (_subscribeTask != null)
+                await _subscribeTask;
+
             if (_moduleTask.IsValueCreated)
             {
                 var module = await _moduleTask.Value;
-                await module.InvokeVoidAsync("dispose");
+                if (_subscriptionHandle != null)
+                    await ReleaseSubscriptionAsync(module, _subscriptionHandle);
+                // Only this instance leaves: others on the page keep speaking.
+                if (_clientToken != null)
+                    await module.InvokeVoidAsync("detach", _clientToken);
                 await module.DisposeAsync();
-            }
-
-            if (_subscriptionHandle != null)
-            {
-                await _subscriptionHandle.DisposeAsync();
             }
         }
         catch (Exception e) when (e is JSDisconnectedException or JSException

@@ -1,3 +1,5 @@
+using BlazorSpeech.Models;
+
 namespace BlazorSpeech.Interfaces;
 
 /// <summary>
@@ -8,6 +10,13 @@ namespace BlazorSpeech.Interfaces;
 /// </summary>
 public interface IPiperVoices : IAsyncDisposable
 {
+    /// <summary>
+    ///     Raised about four times a second while a voice downloads, then once with
+    ///     <see cref="PiperDownloadState.Ready" /> or <see cref="PiperDownloadState.Failed" />.
+    ///     Covers every download on the page, whatever started it.
+    /// </summary>
+    event Func<PiperDownload, Task>? DownloadChanged;
+
     /// <summary>
     ///     Loads a voice model into memory now, so the first sentence spoken with it
     ///     has no load delay. Completes when the model is ready.

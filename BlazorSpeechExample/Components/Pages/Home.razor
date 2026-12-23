@@ -184,6 +184,13 @@
         </button>
     </div>
 
+    @if (download is { State: PiperDownloadState.Downloading } d)
+    {
+        <div class="hint" id="download">
+            Downloading @VoiceName(d.VoiceId): @(d.ReceivedBytes / 1_000_000) of @(d.TotalBytes / 1_000_000) MB
+        </div>
+    }
+
     @if (!string.IsNullOrEmpty(statusMessage))
     {
         <div class="hint">@statusMessage</div>
@@ -200,7 +207,7 @@
         <h3>How it works</h3>
         <ul>
             <li>✅ A voice picked in the list always speaks.</li>
-            <li>✅ Automatic: the language picks the voice. Built-in Piper voices first, then the browser's cloud voices, then its local ones; if one fails before it is heard, the next one in the same language takes over.</li>
+            <li>✅ Automatic: the language picks the voice. Built-in Piper voices first, then the browser's cloud voices, then its local ones; if one fails before it is heard, or is still downloading, the next one in the same language takes over.</li>
             <li>✅ Piper runs in the browser and sounds the same on every OS and in OBS. A voice is downloaded when it is first used (verified by SHA-256); the browser caches only the last one used, so it works offline next time.</li>
             <li>✅ Every voice stays in the list; the browser's cloud voices need internet.</li>
             <li>✅ The first sentence of a Piper voice waits for its model (~60 MB) unless it was preloaded; this page loads a Piper voice as soon as you pick it, or the language's voice when you pick a sample.</li>
@@ -238,6 +245,7 @@
     private int preloadsRunning;
     private bool isPreloading => preloadsRunning > 0;
     private bool subscribed;
+    private PiperDownload? download;
     private string? errorMessage { get; set; }
     private string? statusMessage { get; set; }
     private List<VoiceInfo> voices { get; set; } = [];
@@ -247,6 +255,7 @@
         if (!firstRender)
             return;
 
+        Piper.DownloadChanged += OnDownloadChanged;
         await LoadVoicesAsync();
         // The page may have been left while the voices loaded; Dispose has run then.
         if (lifetime.IsCancellationRequested)
@@ -315,6 +324,15 @@
             isSpeaking = speaking;
             StateHasChanged();
         });
+
+    private Task OnDownloadChanged(PiperDownload progress) =>
+        InvokeAsync(() =>
+        {
+            download = progress;
+            StateHasChanged();
+        });
+
+    private string VoiceName(string id) => voices.FirstOrDefault(v => v.Id == id)?.Name ?? id;
 
     private void OnRateChanged(ChangeEventArgs e)
     {
@@ -526,6 +544,7 @@
     public void Dispose()
     {
         lifetime.Cancel();
+        Piper.DownloadChanged -= OnDownloadChanged;
         if (subscribed)
             Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
     }

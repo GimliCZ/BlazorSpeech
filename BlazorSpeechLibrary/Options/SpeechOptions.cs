@@ -23,12 +23,13 @@ public sealed record SpeechOptions
     public string? VoiceId { get; init; }
 
     /// <summary>
-    ///     Speech rate: 0.1 to 10.0 (default: 1.0)
+    ///     Speech rate: 0.1 to 10.0 (default: 1.0). Piper voices speak at 0.25 to 4.0; values
+    ///     outside that use the nearest limit.
     /// </summary>
     public float Rate { get; init; } = 1.0f;
 
     /// <summary>
-    ///     Pitch: 0.0 to 2.0 (default: 1.0)
+    ///     Pitch: 0.0 to 2.0 (default: 1.0). Piper voices use 0.5 to 2.0; lower values use 0.5.
     /// </summary>
     public float Pitch { get; init; } = 1.0f;
 
@@ -41,7 +42,8 @@ public sealed record SpeechOptions
     ///     Language/locale (BCP 47 tag, e.g. "en-US"). Picks the voice when no voice is given or
     ///     found: bundled engines' voices (e.g. Piper) first, so the voice is the same on every OS,
     ///     then the browser's cloud voices, then its local ones. If the chosen voice fails before
-    ///     anything is heard, the next one in the same language says the text.
+    ///     anything is heard, or a Piper voice is still being downloaded, the next one in the same
+    ///     language says the text.
     /// </summary>
     public string? Language { get; init; }
 

@@ -19,7 +19,9 @@
 // speaker and defaultSpeaker (used when speaker is missing or unknown) are an id or a
 // name from the config's speaker_id_map; the other settings
 // default to the config's. The worker also posts { type: "unloaded", modelId }
-// when it evicts a model.
+// when it evicts a model. While it downloads a model (not when the browser's cache has it):
+// { type: "download", modelId, key, received, total? }*, then { type: "downloadEnd", modelId, key, error? }
+// once the model is ready to speak or failed.
 
 import * as ort from "./vendor/ort/ort.wasm.bundle.min.mjs";
 import createPiperPhonemize from "./vendor/phonemize/piper_phonemize.mjs";
@@ -44,6 +46,9 @@ ort.env.wasm.proxy = false;
 
 /** Slowest speech; more would need gigabytes of memory for one sentence. */
 const MAX_LENGTH_SCALE = 10;
+
+/** Shortest time between two "download" messages of a model. */
+const DOWNLOAD_REPORT_MS = 250;
 
 const CANCELLED = Symbol("cancelled");
 const utf8 = new TextEncoder();
@@ -186,7 +191,7 @@ function disposeIfUnused(entry) {
     entry.promise.then(m => m.session.release?.()).catch(() => {});
 }
 
-async function loadModel({ key, model, config }) {
+async function loadModel({ key, modelId, model, config }) {
     // Hash-verified (and cached) when the voice carries SHA-256 values; see piper-store.js.
     // Only fully hashed voices are cached (so the cache limit can track them), and only when
     // caching is on; maxCachedVoices 0 also keeps them out of the HTTP cache.
@@ -197,9 +202,23 @@ async function loadModel({ key, model, config }) {
     const hashes = [model.sha256, config.sha256].filter(Boolean);
     for (const h of hashes)
         loadingHashes.set(h, (loadingHashes.get(h) ?? 0) + 1);
+    let reported = 0;   // time of the last report; 0 = nothing was downloaded
+    const onProgress = (received, total) => {
+        const now = Date.now();
+        if (now - reported < DOWNLOAD_REPORT_MS)
+            return;
+        reported = now;
+        post({ type: "download", modelId, key, received, total: total ?? model.size });
+    };
+    let error;
     try {
-        return await loadVerified({ key, model, config }, cache);
+        return await loadVerified({ key, model, config }, cache, onProgress);
+    } catch (err) {
+        error = describe(err);
+        throw err;
     } finally {
+        if (reported)
+            post({ type: "downloadEnd", modelId, key, error });
         for (const h of hashes) {
             const n = loadingHashes.get(h) - 1;
             if (n > 0)
@@ -210,10 +229,10 @@ async function loadModel({ key, model, config }) {
     }
 }
 
-async function loadVerified({ key, model, config }, cache) {
+async function loadVerified({ key, model, config }, cache, onProgress) {
     const [configBytes, modelBytes] = await Promise.all([
         loadFile(config, { kind: "config", ...cache }),
-        loadFile(model, { kind: "model", ...cache })
+        loadFile(model, { kind: "model", onProgress, ...cache })
     ]).catch(err => {
         throw new Error(`Voice '${key}': ${describe(err)}`);
     });

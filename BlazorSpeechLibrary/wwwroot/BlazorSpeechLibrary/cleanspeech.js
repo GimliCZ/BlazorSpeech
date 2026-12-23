@@ -24,6 +24,9 @@
 //        item:     { text, lang?, rate?, pitch?, volume?, piper?: settings only Piper uses }
 //        voice:    resolved voice object or null (engine default)
 //        handlers: { onstart(), onend(), onerror(err) } – exactly one of onend/onerror must follow
+//                  ondelay(): boolean – optional to call, before onstart: the voice needs long to get
+//                  ready (a model download). true = another voice took the item and cancel() was
+//                  called; false = keep going, the item waits.
 //   cancel(): void                               – stop current item immediately (no handler calls needed)
 //   pause(): void / resume(): void
 //   dispose(): void                              – called when the provider is replaced or unregistered
@@ -40,9 +43,13 @@ const KEEP_ALIVE_MS = 14000;
 const NATIVE_ID = "native";
 const CONTROLLER_KEY = Symbol.for("BlazorSpeech.controller");
 const REGISTRY_KEY = Symbol.for("BlazorSpeech.providers");
+const CLIENTS_KEY = Symbol.for("BlazorSpeech.clients");
 
 /** App-registered providers (id → provider). Survives controller re-creation. */
 const registry = globalThis[REGISTRY_KEY] ??= new Map();
+
+/** Tokens of the attached library instances; the last one to detach disposes the controller. */
+const clients = globalThis[CLIENTS_KEY] ??= new Set();
 
 /** Run a provider call; log and swallow anything it throws. */
 function safe(provider, method, fn, fallback = undefined) {
@@ -596,14 +603,32 @@ class SpeechController {
                 // browser blocks that one too, it fails with its own error. Not for
                 // a voice the app asked for by id/name, not after part of the text
                 // was heard (it would be repeated), and not while paused.
-                const retry = !stopped && automatic && !current.started && !this._paused
-                    ? this._failover(item, voice, provider.id)
-                    : null;
+                let retry = null;
+                if (!stopped && automatic && !current.started && !this._paused) {
+                    retry = this._failover(item, voice, provider.id);
+                    // A stand-in for a voice still downloading failed too: wait for that voice after all.
+                    if (!retry && item.delayed)
+                        retry = { ...item.delayed, noDelay: true };
+                }
                 if (retry) {
-                    console.warn("CLEAN SPEECH: trying the next voice in the same language.");
+                    console.warn("CLEAN SPEECH: trying another voice in the same language.");
                     this.queue.unshift(retry);
                 }
                 this._next();
+            },
+            // The voice is still downloading: the next voice in the same language says the
+            // item now, under the same conditions as after a failure. The download goes on.
+            ondelay: () => {
+                if (stale() || !automatic || item.noDelay || current.started || this._paused)
+                    return false;
+                const standIn = this._failover(item, voice, provider.id);
+                if (!standIn)
+                    return false;
+                this._current = null;
+                safe(provider, "cancel", () => provider.cancel());
+                this.queue.unshift({ ...standIn, delayed: item });
+                this._next();
+                return true;
             }
         };
 
@@ -907,7 +932,27 @@ export function unregisterProvider(id) {
     safe(provider, "dispose", () => provider.dispose?.());
 }
 
-/** Dispose controller and clean up resources. Registered engines are kept. */
+/**
+ * Announce a user of the page's shared controller (one per .NET synthesizer).
+ * @returns {string} token for detach()
+ */
+export function attach() {
+    const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    clients.add(token);
+    return token;
+}
+
+/**
+ * The user with this token is gone. Speech and subscriptions of the others stay;
+ * the last one to leave disposes the controller, which stops speech.
+ * @param {string} token
+ */
+export function detach(token) {
+    if (clients.delete(token) && clients.size === 0)
+        dispose();
+}
+
+/** Dispose controller and clean up resources, for everyone on the page. Registered engines are kept. */
 export function dispose() {
     const c = globalThis[CONTROLLER_KEY];
     if (c) {

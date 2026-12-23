@@ -111,6 +111,7 @@ if (PIPER_VOICES.length === 0) {
         state = "running"; currentTime = 0; destination = {};
         createGain() { return node; }
         resume() { return Promise.resolve(); }
+        suspend() { return Promise.resolve(); }
         close() { return Promise.resolve(); }
     };
     globalThis.Worker = class { postMessage(m) { sent.push(m); } terminate() {} };
@@ -137,6 +138,48 @@ if (PIPER_VOICES.length === 0) {
         { speaker: "anna", defaultSpeaker: "petr", lengthScale: 10, noiseScale: 0, noiseW: 0, normalizeAudio: true }, "clamped");
     q.speak({ text: "x", piper: { sentenceSilence: 0.5 } }, { voiceUri: "two" }, { onstart() {}, onend() {}, onerror() {} });
     assert.equal(q._job.sentenceSilence, 0.5);
+    q.dispose();
+}
+
+// Downloads: progress reaches listeners, and an utterance is offered to another voice after the grace time.
+{
+    const { onPiperDownload } = await import(dir + "/piper/piper-provider.js");
+    const q = new PiperProvider();
+    q.addVoice({ key: "own", name: "Own", lang: "en", modelUrl: "/m.onnx", configUrl: "/m.onnx.json" });
+    const modelId = q._voices.get("own").modelId;
+    const seen = [];
+    const off = onPiperDownload(e => seen.push(e));
+    let delays = 0;
+    const handlers = { onstart() {}, onend() {}, onerror() {}, ondelay() { delays++; return false; } };
+    const progress = received => q._onWorkerMessage({ type: "download", modelId, key: "own", received, total: 100 });
+    const realNow = Date.now;
+    let now = 1000;
+    Date.now = () => now;
+    try {
+        q.speak({ text: "x" }, { voiceUri: "own" }, handlers);
+        progress(10);
+        assert.equal(delays, 0, "a fast download is waited for");
+        now += 1600;
+        q.pause();
+        progress(20);
+        assert.equal(delays, 0, "not while paused");
+        q.resume();
+        assert.equal(delays, 1);
+        q.speak({ text: "y" }, { voiceUri: "own" }, handlers);
+        assert.equal(delays, 2, "the next utterance does not wait again");
+        q._onWorkerMessage({ type: "downloadEnd", modelId, key: "own" });
+        q.speak({ text: "z" }, { voiceUri: "own" }, handlers);
+        assert.equal(delays, 2, "ready");
+        assert.deepEqual(seen.map(e => [e.key, e.state, e.received]), [["own", "downloading", 10], ["own", "downloading", 20], ["own", "ready", 100]]);
+        progress(5);
+        q._onWorkerCrash({ message: "boom" });
+        assert.equal(seen.at(-1).state, "failed", "a crash ends the download");
+        off();
+        progress(6);
+        assert.equal(seen.length, 5, "unsubscribed");
+    } finally {
+        Date.now = realNow;
+    }
     q.dispose();
 }
 p.dispose();

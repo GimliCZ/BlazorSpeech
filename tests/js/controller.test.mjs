@@ -116,6 +116,25 @@ const v2 = await A.getVoices();
 assert.ok(v2.some(v => v.id === "piper:cs_CZ-jirka"), "piper survives dispose");
 assert.equal(piper2.disposed, false);
 
+// 6b) one synthesizer leaving the page must not touch the others; the last one stops speech
+{
+    const first = A.attach(), second = B.attach();   // shared between .js and .min.js
+    const seen = [];
+    await A.onSpeakingStateChanged({ invokeMethodAsync: async (n, v) => seen.push(v) }, "x");
+    await A.speak({ text: "still talking" });
+    await sleep(8);
+    assert.deepEqual(seen, [true]);
+    A.detach(first);
+    A.detach(first);                                  // twice: must not count for the second one
+    assert.ok(A.getSpeaking(), "speech goes on");
+    await sleep(60);
+    assert.deepEqual(seen, [true, false], "the other's subscription still works");
+    await A.speak({ text: "cut" });
+    await sleep(8);
+    B.detach(second);
+    assert.equal(A.getSpeaking(), false, "the last one stops speech");
+}
+
 // 7) throwing cancel doesn't break dispose/cancel
 A.registerProvider(fakeProvider("bad", [{ name: "Bad", lang: "xx", voiceUri: "bad" }], { throwCancel: true, dur: 200 }));
 await A.speak({ text: "b", voiceId: "bad:bad" });
@@ -353,6 +372,49 @@ try {
     assert.deepEqual(log, ["flaky:j2"], "no retry in another language");
     A.unregisterProvider("flaky");
     nativeFail = null;
+
+    // 16b) a voice still downloading: the next voice in its language says the text meanwhile
+    {
+        let handlers = null, cancels = 0;
+        const slow = { id: "slow", init: async () => {}, getVoices: () => [{ name: "Slow", lang: "en-US", voiceUri: "s", isDefault: false, isLocalService: true }],
+            speak(item, v, h) { log.push("slow:" + item.text); handlers = h; }, cancel() { cancels++; }, pause() {}, resume() {} };
+        A.registerProvider(slow);
+        log = [];
+        await A.speak({ text: "d1", lang: "en-US" });
+        await A.speak({ text: "d2", voiceId: "slow:s", queue: true });
+        assert.equal(handlers.ondelay(), true);
+        assert.equal(cancels, 1, "the waiting engine is told to drop the item");
+        assert.equal(handlers.ondelay(), false, "only once");
+        await sleep(120);
+        assert.deepEqual(log, ["slow:d1", "native:d1@Google US English", "slow:d2"], "spoken once, in order");
+        assert.equal(handlers.ondelay(), false, "a voice asked for by id is waited for");
+        A.cancel();
+
+        // every stand-in fails: the downloading voice gets the text back and is waited for
+        nativeFail = () => "network";
+        log = [];
+        await A.speak({ text: "d3", lang: "en-US" });
+        handlers.ondelay();
+        await sleep(120);
+        assert.deepEqual(log, ["slow:d3", "native:d3@Google US English", "native:d3@Microsoft David", "slow:d3"]);
+        assert.equal(handlers.ondelay(), false, "no second round");
+        nativeFail = null;
+        A.cancel();
+
+        // no other voice in the language, or paused: wait
+        nativeVoices = [nv("Google Deutsch", "de-DE", true)];
+        listeners.voiceschanged.forEach(f => f());
+        await A.speak({ text: "d4", lang: "en-US" });
+        assert.equal(handlers.ondelay(), false, "never in another language");
+        A.cancel();
+        nativeVoices = [nv("Google US English", "en-US", true), nv("Microsoft David", "en-US", false, true)];
+        listeners.voiceschanged.forEach(f => f());
+        await A.speak({ text: "d5", lang: "en-US" });
+        A.pause();
+        assert.equal(handlers.ondelay(), false, "not while paused");
+        A.cancel();
+        A.unregisterProvider("slow");
+    }
 
     // 17) Firefox keeps speechSynthesis paused after cancel(): stop and speak must resume it
     synthCalls.length = 0;

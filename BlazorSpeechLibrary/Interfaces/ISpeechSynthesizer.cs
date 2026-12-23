@@ -4,7 +4,9 @@ using BlazorSpeech.Options;
 namespace BlazorSpeech.Interfaces;
 
 /// <summary>
-///     Core speech synthesis abstraction - minimal, performant, cancellable
+///     Core speech synthesis abstraction - minimal, performant, cancellable.
+///     All instances on a page share one speech queue. Disposing one leaves the others'
+///     speech and events alone; disposing the last one stops speech.
 /// </summary>
 public interface ISpeechSynthesizer : IAsyncDisposable
 {

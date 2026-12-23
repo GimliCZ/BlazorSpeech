@@ -38,6 +38,9 @@
 //   noiseW          → 0–2, how much the rhythm varies
 //   sentenceSilence → 0–10, seconds of silence between sentences
 //   normalizeAudio  → true: every sentence at full volume
+// While a voice chosen by language or as the default is being downloaded, another
+// voice in the same language speaks (see ondelay in cleanspeech.js); a voice asked
+// for by id or name is waited for. onPiperDownload() reports the progress.
 // Audio needs a running AudioContext. OBS allows that without user interaction;
 // a normal browser tab needs a click on the page first. If audio stays blocked,
 // the utterance fails with error "not-allowed" (like the browser's own voices).
@@ -48,12 +51,19 @@ import { clearCache, DEFAULT_MAX_CACHED_VOICES, pruneCache } from "./piper-store
 
 const ENGINE_ID = "piper";
 const INSTANCE_KEY = Symbol.for("BlazorSpeech.piper");
+const DOWNLOAD_LISTENERS_KEY = Symbol.for("BlazorSpeech.piper.downloadListeners");
 // Letters of any script: piper-voices has keys like pt_PT-tugão-medium.
 const KEY_PATTERN = /^[\p{L}\p{N}_.\-]+$/u;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 /** How long a blocked (autoplay policy) AudioContext may stay suspended before the utterance fails. */
 const AUTOPLAY_TIMEOUT_MS = 1500;
+
+/** How long an utterance waits for a download before another voice may say it. */
+const DOWNLOAD_GRACE_MS = 1500;
+
+/** Page-wide download listeners; they outlive the engine instance. */
+const downloadListeners = globalThis[DOWNLOAD_LISTENERS_KEY] ??= new Set();
 
 const clamp = (value, min, max, fallback) =>
     typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -89,6 +99,8 @@ export class PiperProvider {
         /** @type {Map<number, object>} loadId → unsettled load, also after it left _loads */
         this._pendingLoads = new Map();
         this._loadSeq = 0;
+        /** @type {Map<string, {key: string, since: number, received: number, total?: number}>} modelId → running download */
+        this._downloads = new Map();
 
         this._worker = null;
         this._audio = null;
@@ -341,6 +353,7 @@ export class PiperProvider {
 
         const job = {
             id: ++this._jobSeq,
+            modelId: descriptor.modelId,
             handlers,
             gain,
             // Playing faster raises pitch; synthesizing longer keeps the tempo.
@@ -350,7 +363,8 @@ export class PiperProvider {
             sentenceSilence: clamp(piper.sentenceSilence, 0, 10, 0),
             started: false,
             synthDone: false,
-            autoplayTimer: null
+            autoplayTimer: null,
+            delayTimer: null
         };
         this._job = job;
         this._paused = false;
@@ -372,7 +386,9 @@ export class PiperProvider {
             });
         } catch (err) {
             this._fail(job, err);
+            return;
         }
+        this._checkDelay(job);
     }
 
     cancel() {
@@ -393,9 +409,10 @@ export class PiperProvider {
 
     resume() {
         this._paused = false;
-        if (this._job)
+        if (this._job) {
             this._startAudio(this._job);
-        else
+            this._checkDelay(this._job);
+        } else
             this._audio?.resume().catch(() => {});
     }
 
@@ -410,6 +427,7 @@ export class PiperProvider {
             load.reject(new Error("Piper engine disposed"));
         this._pendingLoads.clear();
         this._loads.clear();
+        this._endDownloads("Piper engine disposed");
         this._audio?.close().catch(() => {});
         this._audio = null;
         this.onvoiceschanged = null;
@@ -558,6 +576,18 @@ export class PiperProvider {
                         this._loads.delete(key);
                 }
                 break;
+            case "download":
+            {
+                const since = this._downloads.get(msg.modelId)?.since ?? Date.now();
+                this._downloads.set(msg.modelId, { key: msg.key, since, received: msg.received, total: msg.total });
+                notifyDownload({ key: msg.key, state: "downloading", received: msg.received, total: msg.total });
+                if (this._job?.modelId === msg.modelId)
+                    this._checkDelay(this._job);
+                break;
+            }
+            case "downloadEnd":
+                this._endDownload(msg.modelId, msg.error);
+                break;
             case "chunk":
                 this._playChunk(msg);
                 break;
@@ -584,8 +614,44 @@ export class PiperProvider {
             load.reject(error);
         this._pendingLoads.clear();
         this._loads.clear();
+        this._endDownloads(error.message);
         if (this._job)
             this._fail(this._job, error);
+    }
+
+    _endDownload(modelId, error) {
+        const download = this._downloads.get(modelId);
+        if (!download)
+            return;
+        this._downloads.delete(modelId);
+        notifyDownload({
+            key: download.key,
+            state: error ? "failed" : "ready",
+            received: error ? download.received : download.total ?? download.received,
+            total: download.total,
+            error
+        });
+    }
+
+    _endDownloads(error) {
+        for (const modelId of [...this._downloads.keys()])
+            this._endDownload(modelId, error);
+    }
+
+    /**
+     * Offer the utterance to another voice once its own voice has been downloading for
+     * DOWNLOAD_GRACE_MS (a fast download, or a model in the cache, is simply waited for).
+     */
+    _checkDelay(job) {
+        clearTimeout(job.delayTimer);
+        const download = this._downloads.get(job.modelId);
+        if (!download || this._job !== job || job.started || job.sources.size > 0 || this._paused)
+            return;
+        const wait = download.since + DOWNLOAD_GRACE_MS - Date.now();
+        if (wait > 0)
+            job.delayTimer = setTimeout(() => this._checkDelay(job), wait);
+        else
+            job.handlers.ondelay?.();
     }
 
     _playChunk({ jobId, samples, sampleRate, endsSentence }) {
@@ -643,6 +709,7 @@ export class PiperProvider {
 
     _stopJobAudio(job) {
         clearTimeout(job.autoplayTimer);
+        clearTimeout(job.delayTimer);
         for (const source of job.sources) {
             source.onended = null;
             try {
@@ -674,6 +741,16 @@ function speakerNames(voice) {
     if (!Array.isArray(names) || !names.every(n => typeof n === "string" && n))
         throw new Error(`Piper voice '${voice.key}': speakers must be a list of names`);
     return names.length ? [...names] : undefined;
+}
+
+function notifyDownload(event) {
+    for (const listener of [...downloadListeners]) {
+        try {
+            listener(event);
+        } catch (err) {
+            console.error("CLEAN SPEECH: error in a Piper download listener:", err);
+        }
+    }
 }
 
 /** The page-wide engine, registered with BlazorSpeech on first use. */
@@ -720,6 +797,28 @@ export function removePiperVoice(key) {
 /** Load a voice model now. Resolves when it is ready to speak. */
 export function preloadPiperVoice(key) {
     return engine().preload(key);
+}
+
+/**
+ * Follow voice downloads (not loads from the browser's cache).
+ * @param {(event: {key: string, state: "downloading"|"ready"|"failed", received: number, total?: number, error?: string}) => void} callback
+ * @returns {() => void} unsubscribe
+ */
+export function onPiperDownload(callback) {
+    if (typeof callback !== "function")
+        throw new Error("Callback must be a function");
+    const listener = event => callback(event);
+    downloadListeners.add(listener);
+    return () => { downloadListeners.delete(listener); };
+}
+
+/** onPiperDownload for .NET: invokes methodName(key, state, received, total, error). */
+export function subscribePiperDownloads(dotNetHelper, methodName) {
+    const unsubscribe = onPiperDownload(e => {
+        dotNetHelper.invokeMethodAsync(methodName, e.key, e.state, e.received, e.total ?? null, e.error ?? null)
+            .catch(err => console.error("CLEAN SPEECH: error invoking .NET callback:", err));
+    });
+    return { unsubscribe };
 }
 
 /**

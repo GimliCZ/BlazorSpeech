@@ -9,7 +9,7 @@ public sealed class BlazorSpeechOptions
     public string? CustomJavaScriptPath { get; set; }
 
     /// <summary>
-    ///     JavaScript file name (default: cleanspeech.js)
+    ///     JavaScript file name (default: cleanspeech.min.js)
     /// </summary>
     public string JavaScriptFileName { get; set; } = "cleanspeech.min.js";
 }

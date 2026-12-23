@@ -1,6 +1,6 @@
 # BlazorSpeech
 <p align="center">
-  <a href="https://www.nuget.org/packages/BlazorSpeech/1.0.1" target="_blank">
+  <a href="https://www.nuget.org/packages/BlazorSpeech" target="_blank">
     <img src="https://img.shields.io/nuget/v/BlazorSpeech.svg?label=NuGet%20v" alt="NuGet version" style="max-height:300px;" />
     <img src="https://img.shields.io/nuget/dt/BlazorSpeech.svg?label=Downloads" alt="NuGet downloads" style="max-height:300px;" />
   </a>
@@ -128,6 +128,10 @@ builder.Services.AddBlazorSpeech();
         Speech.SpeakingStateChanged -= OnSpeakingStateChanged;
     }
 ```
+All synthesizers on a page share one speech queue. Disposing one
+(`DisposeAsync`) leaves the others' speech and events alone; disposing the last
+one stops speech.
+
 ### Voices and engines
 Voices can come from more than one engine. `VoiceInfo.Engine` says which one
 (`native` = browser/OS voices), and `VoiceInfo.Id` (`engine:voiceUri`) is unique
@@ -166,6 +170,11 @@ the list.
   cloud voice). Not for a voice asked for by id or name, not when part of the
   text was already heard (it would repeat), not while paused, and never in
   another language: when no voice is left, the text is skipped.
+- While a Piper voice chosen by language or as the default is still being
+  downloaded (longer than 1.5 s), that same next voice speaks instead of
+  silence, a cloud voice included; Piper takes over once it is ready. A voice
+  asked for by id or name is waited for, and so is Piper when no other voice
+  speaks the language.
 - Chrome's Google voices stop in the middle of long texts (Chromium bug
   332002367); the library keeps them going with a pause/resume every 14 s.
 
@@ -212,6 +221,19 @@ To load a voice in advance, use `IPiperVoices`, which `AddBlazorSpeech()` regist
 
 await PiperVoices.PreloadAsync("piper:cs_CZ-jirka-medium");
 ```
+To show the progress of a download, whatever started it, handle
+`DownloadChanged` (voices loaded from the browser's cache report nothing):
+```cs
+PiperVoices.DownloadChanged += d => InvokeAsync(() =>
+{
+    status = d.State == PiperDownloadState.Downloading
+        ? $"{d.VoiceId}: {d.ReceivedBytes / 1_000_000} of {d.TotalBytes / 1_000_000} MB"
+        : $"{d.VoiceId}: {d.State}";
+    StateHasChanged();
+});
+```
+From JavaScript: `onPiperDownload(callback)`.
+
 Text is split into sentences, and the first sentence plays while the rest is
 still being synthesized. `IPiperVoices.ClearCacheAsync()` deletes every
 downloaded voice from the browser's cache.
@@ -326,9 +348,10 @@ A voice you add yourself lists its speakers with `addPiperVoice({ …, speakers:
 ["anna", "petr"], defaultSpeaker: "petr" })`.
 
 #### Options mapping
-- `Rate` changes Piper's speaking tempo (pitch unchanged).
+- `Rate` changes Piper's speaking tempo (pitch unchanged). Piper uses 0.25 to 4;
+  values outside use the nearest limit.
 - `Pitch` is approximated: audio is played faster/slower and synthesized
-  longer/shorter so the tempo stays the same.
+  longer/shorter so the tempo stays the same. Piper uses 0.5 to 2.
 - `Volume` is applied as gain.
 
 #### Licenses
