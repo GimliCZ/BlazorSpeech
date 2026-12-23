@@ -13,7 +13,8 @@ public interface IPiperVoices : IAsyncDisposable
     /// <summary>
     ///     Raised about four times a second while a voice downloads, then once with
     ///     <see cref="PiperDownloadState.Ready" /> or <see cref="PiperDownloadState.Failed" />.
-    ///     Covers every download on the page, whatever started it.
+    ///     Covers every download on the page, whatever started it. Subscribe in OnAfterRenderAsync and
+    ///     unsubscribe in Dispose: this service outlives the component.
     /// </summary>
     event Func<PiperDownload, Task>? DownloadChanged;
 

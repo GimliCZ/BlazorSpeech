@@ -101,6 +101,7 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
             volume = Math.Clamp(options.Volume, 0.0f, 1.0f),
             lang = options.Language,
             queue =  options.Queue,
+            client = _clientToken,
             piper = options.Piper is { } piper
                 ? new
                 {
@@ -321,6 +322,8 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
                 // Only this instance leaves: others on the page keep speaking.
                 if (_clientToken != null)
                     await module.InvokeVoidAsync("detach", _clientToken);
+                else
+                    await module.InvokeVoidAsync("dispose");
                 await module.DisposeAsync();
             }
         }

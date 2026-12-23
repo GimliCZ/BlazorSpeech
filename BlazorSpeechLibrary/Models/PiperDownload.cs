@@ -14,7 +14,8 @@ public enum PiperDownloadState
 }
 
 /// <summary>
-///     Progress of a Piper voice being downloaded. Voices loaded from the browser's cache report nothing.
+///     Progress of a Piper voice being downloaded. Voices loaded from the library's cache report nothing;
+///     own voices added without SHA-256 are not kept there and report every load.
 /// </summary>
 /// <param name="VoiceId">The voice's <c>VoiceInfo.Id</c>, e.g. "piper:cs_CZ-jirka-medium".</param>
 /// <param name="State">Where the download is.</param>

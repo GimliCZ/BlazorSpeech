@@ -129,8 +129,7 @@ builder.Services.AddBlazorSpeech();
     }
 ```
 All synthesizers on a page share one speech queue. Disposing one
-(`DisposeAsync`) leaves the others' speech and events alone; disposing the last
-one stops speech.
+(`DisposeAsync`) drops its own texts and leaves the others' speech and events alone.
 
 ### Voices and engines
 Voices can come from more than one engine. `VoiceInfo.Engine` says which one
@@ -172,9 +171,13 @@ the list.
   another language: when no voice is left, the text is skipped.
 - While a Piper voice chosen by language or as the default is still being
   downloaded (longer than 1.5 s), that same next voice speaks instead of
-  silence, a cloud voice included; Piper takes over once it is ready. A voice
-  asked for by id or name is waited for, and so is Piper when no other voice
-  speaks the language.
+  silence; Piper takes over once it is ready. The order is the same as after a
+  failure, so this can be a cloud voice, which sends the text to its online
+  service. A voice asked for by id or name is waited for, and so is Piper when
+  no other voice speaks the language or it was ready once before.
+  In OBS this is off, because the browser's own voices don't reach the source's
+  audio mixer: Piper speaks late rather than unheard, so preload it. Change it
+  with `configurePiper({ speakWhileDownloading: true })` (or `false`).
 - Chrome's Google voices stop in the middle of long texts (Chromium bug
   332002367); the library keeps them going with a pause/resume every 14 s.
 
@@ -193,8 +196,8 @@ provider contract is documented at the top of `cleanspeech.js`.
 ### Piper voices
 BlazorSpeech has a built-in [Piper](https://github.com/rhasspy/piper) engine
 that runs entirely in the browser: espeak-ng (phonemes) and ONNX Runtime Web
-(inference) are compiled to WebAssembly and run in a Web Worker; the text never
-leaves the browser. That makes it usable where the browser's own voices are
+(inference) are compiled to WebAssembly and run in a Web Worker; text spoken by
+Piper never leaves the browser. That makes it usable where the browser's own voices are
 missing or limited, such as an OBS browser source, and the voice sounds the
 same on every OS and browser.
 
@@ -222,9 +225,14 @@ To load a voice in advance, use `IPiperVoices`, which `AddBlazorSpeech()` regist
 await PiperVoices.PreloadAsync("piper:cs_CZ-jirka-medium");
 ```
 To show the progress of a download, whatever started it, handle
-`DownloadChanged` (voices loaded from the browser's cache report nothing):
+`DownloadChanged` (voices loaded from the library's cache report nothing):
 ```cs
-PiperVoices.DownloadChanged += d => InvokeAsync(() =>
+// in OnAfterRenderAsync, first render:
+PiperVoices.DownloadChanged += OnDownloadChanged;
+// in Dispose (the service outlives the page):
+PiperVoices.DownloadChanged -= OnDownloadChanged;
+
+private Task OnDownloadChanged(PiperDownload d) => InvokeAsync(() =>
 {
     status = d.State == PiperDownloadState.Downloading
         ? $"{d.VoiceId}: {d.ReceivedBytes / 1_000_000} of {d.TotalBytes / 1_000_000} MB"

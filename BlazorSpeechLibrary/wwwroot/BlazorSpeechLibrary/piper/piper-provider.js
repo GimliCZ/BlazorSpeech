@@ -39,8 +39,10 @@
 //   sentenceSilence → 0–10, seconds of silence between sentences
 //   normalizeAudio  → true: every sentence at full volume
 // While a voice chosen by language or as the default is being downloaded, another
-// voice in the same language speaks (see ondelay in cleanspeech.js); a voice asked
-// for by id or name is waited for. onPiperDownload() reports the progress.
+// voice in the same language speaks (see ondelay in cleanspeech.js), only until the
+// voice was ready once; a voice asked for by id or name is waited for. Off in OBS,
+// whose audio mixer doesn't get the browser's own voices; see
+// configurePiper({ speakWhileDownloading }). onPiperDownload() reports the progress.
 // Audio needs a running AudioContext. OBS allows that without user interaction;
 // a normal browser tab needs a click on the page first. If audio stays blocked,
 // the utterance fails with error "not-allowed" (like the browser's own voices).
@@ -87,7 +89,9 @@ export class PiperProvider {
             maxLoadedModels: 2,
             maxCachedVoices: DEFAULT_MAX_CACHED_VOICES,
             allowCrossOrigin: false,
-            voiceBaseUrl: PIPER_VOICES_BASE_URL
+            voiceBaseUrl: PIPER_VOICES_BASE_URL,
+            // OBS: the OS plays the browser's voices outside the source, so viewers could miss the text.
+            speakWhileDownloading: !globalThis.obsstudio
         };
         /** Keys of voices added by addCatalogVoices(), re-added when voiceBaseUrl changes. */
         this._catalogKeys = new Set();
@@ -101,6 +105,8 @@ export class PiperProvider {
         this._loadSeq = 0;
         /** @type {Map<string, {key: string, since: number, received: number, total?: number}>} modelId → running download */
         this._downloads = new Map();
+        /** Models that were downloaded and ready once: a repeated download is waited for. */
+        this._wasReady = new Set();
 
         this._worker = null;
         this._audio = null;
@@ -124,10 +130,13 @@ export class PiperProvider {
      * @param {string} [options.voiceBaseUrl] - where catalog voices are downloaded from: a
      *   mirror of piper-voices at the catalog's revision (same folder layout), e.g. "/piper-voices/"
      *   to serve them from the app itself. Files are still checked against the catalog's SHA-256.
+     * @param {boolean} [options.speakWhileDownloading] - let another voice in the same language
+     *   speak while an automatically chosen voice downloads for the first time (default: true,
+     *   in OBS false)
      */
     configure(options = {}) {
         this._throwIfDisposed();
-        const { maxLoadedModels, maxCachedVoices, allowCrossOrigin, voiceBaseUrl } = options ?? {};
+        const { maxLoadedModels, maxCachedVoices, allowCrossOrigin, voiceBaseUrl, speakWhileDownloading } = options ?? {};
         if (maxLoadedModels !== undefined) {
             if (!Number.isInteger(maxLoadedModels) || maxLoadedModels < 1)
                 throw new Error("maxLoadedModels must be a whole number of at least 1");
@@ -144,6 +153,8 @@ export class PiperProvider {
         }
         if (allowCrossOrigin !== undefined)
             this._options.allowCrossOrigin = !!allowCrossOrigin;
+        if (speakWhileDownloading !== undefined)
+            this._options.speakWhileDownloading = !!speakWhileDownloading;
         if (voiceBaseUrl !== undefined) {
             if (typeof voiceBaseUrl !== "string" || !voiceBaseUrl)
                 throw new Error("voiceBaseUrl must be a URL");
@@ -624,6 +635,8 @@ export class PiperProvider {
         if (!download)
             return;
         this._downloads.delete(modelId);
+        if (!error)
+            this._wasReady.add(modelId);
         notifyDownload({
             key: download.key,
             state: error ? "failed" : "ready",
@@ -641,11 +654,14 @@ export class PiperProvider {
     /**
      * Offer the utterance to another voice once its own voice has been downloading for
      * DOWNLOAD_GRACE_MS (a fast download, or a model in the cache, is simply waited for).
+     * Only for a voice's first download: an app that rotates more voices than are kept
+     * would otherwise download one for every text and never hear it.
      */
     _checkDelay(job) {
         clearTimeout(job.delayTimer);
         const download = this._downloads.get(job.modelId);
-        if (!download || this._job !== job || job.started || job.sources.size > 0 || this._paused)
+        if (!download || this._job !== job || job.started || job.sources.size > 0 || this._paused ||
+            !this._options.speakWhileDownloading || this._wasReady.has(job.modelId))
             return;
         const wait = download.since + DOWNLOAD_GRACE_MS - Date.now();
         if (wait > 0)
@@ -800,7 +816,8 @@ export function preloadPiperVoice(key) {
 }
 
 /**
- * Follow voice downloads (not loads from the browser's cache).
+ * Follow voice downloads. Loads from the library's own cache report nothing; voices it
+ * doesn't cache (no SHA-256, or no Cache API) report every load.
  * @param {(event: {key: string, state: "downloading"|"ready"|"failed", received: number, total?: number, error?: string}) => void} callback
  * @returns {() => void} unsubscribe
  */
@@ -814,16 +831,20 @@ export function onPiperDownload(callback) {
 
 /** onPiperDownload for .NET: invokes methodName(key, state, received, total, error). */
 export function subscribePiperDownloads(dotNetHelper, methodName) {
-    const unsubscribe = onPiperDownload(e => {
-        dotNetHelper.invokeMethodAsync(methodName, e.key, e.state, e.received, e.total ?? null, e.error ?? null)
-            .catch(err => console.error("CLEAN SPEECH: error invoking .NET callback:", err));
+    const unsubscribe = onPiperDownload(async e => {
+        try {
+            await dotNetHelper.invokeMethodAsync(methodName, e.key, e.state, e.received, e.total ?? null, e.error ?? null);
+        } catch {
+            // OnPiperDownload handles its own errors, so the .NET side (its circuit) is gone.
+            unsubscribe();
+        }
     });
     return { unsubscribe };
 }
 
 /**
  * Configure the engine. Can be called at any time; see PiperProvider.configure.
- * @param {{maxLoadedModels?: number, maxCachedVoices?: number, allowCrossOrigin?: boolean, voiceBaseUrl?: string}} options
+ * @param {{maxLoadedModels?: number, maxCachedVoices?: number, allowCrossOrigin?: boolean, voiceBaseUrl?: string, speakWhileDownloading?: boolean}} options
  */
 export function configurePiper(options) {
     engine().configure(options);

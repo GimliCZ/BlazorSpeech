@@ -37,7 +37,7 @@ export class IntegrityError extends Error {}
  * @param {CacheStorage|null} [options.caches] - defaults to globalThis.caches (absent outside secure contexts); null = don't cache
  * @param {RequestCache} [options.cacheMode] - fetch cache mode; default "no-store" when the Cache API keeps the file, else "default"
  * @param {typeof fetch} [options.fetch]
- * @param {(bytes: number, total: number|undefined) => void} [options.onProgress]
+ * @param {(bytes: number, total: number|undefined) => void} [options.onProgress] - only for downloads; first with 0 when the request starts
  * @returns {Promise<Uint8Array>}
  */
 export async function loadFile(file, options = {}) {
@@ -218,6 +218,7 @@ async function download(fetchFn, url, limit, exact, onProgress, cacheMode, stall
         ? `${url}: download stalled (no data for ${Math.round(stallTimeoutMs / 1000)} s)`
         : `${url}: download failed (${err?.message ?? err})`);
     arm();
+    onProgress?.(0, exact ? limit : undefined);
     try {
         return await receive();
     } catch (err) {

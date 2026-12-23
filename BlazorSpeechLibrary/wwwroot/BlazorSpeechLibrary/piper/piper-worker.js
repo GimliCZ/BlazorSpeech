@@ -20,7 +20,7 @@
 // name from the config's speaker_id_map; the other settings
 // default to the config's. The worker also posts { type: "unloaded", modelId }
 // when it evicts a model. While it downloads a model (not when the browser's cache has it):
-// { type: "download", modelId, key, received, total? }*, then { type: "downloadEnd", modelId, key, error? }
+// { type: "download", modelId, key, received, total? }* (0 bytes when the request starts), then { type: "downloadEnd", modelId, key, error? }
 // once the model is ready to speak or failed.
 
 import * as ort from "./vendor/ort/ort.wasm.bundle.min.mjs";
@@ -60,7 +60,7 @@ let maxCachedVoices = DEFAULT_MAX_CACHED_VOICES;
 const loadingHashes = new Map();
 
 /**
- * modelId → { promise, refs, retired, disposed }, least recently used first.
+ * modelId → { promise, refs, loading, retired, disposed }, least recently used first.
  * refs counts queued/running jobs; a model is released only when retired and unused.
  */
 const models = new Map();
@@ -149,6 +149,7 @@ function getModel(voice) {
     entry = {
         promise: loadModel(voice),
         refs: 0,
+        loading: true,
         retired: false,
         disposed: false,
         hashes: [voice.model?.sha256, voice.config?.sha256].filter(Boolean)
@@ -158,6 +159,9 @@ function getModel(voice) {
         // Let the next request try again.
         if (models.get(voice.modelId) === entry)
             models.delete(voice.modelId);
+    }).then(() => {
+        entry.loading = false;
+        evict();
     });
     evict();
     return entry;
@@ -168,7 +172,8 @@ function evict() {
     for (const [modelId, entry] of models) {
         if (models.size <= maxLoadedModels)
             break;
-        if (entry.refs > 0)
+        // Dropping a model that is still loading would only make the next text download it again.
+        if (entry.refs > 0 || entry.loading)
             continue;
         retire(modelId, entry);
     }
@@ -203,9 +208,11 @@ async function loadModel({ key, modelId, model, config }) {
     for (const h of hashes)
         loadingHashes.set(h, (loadingHashes.get(h) ?? 0) + 1);
     let reported = 0;   // time of the last report; 0 = nothing was downloaded
+    let settled = false;
     const onProgress = (received, total) => {
         const now = Date.now();
-        if (now - reported < DOWNLOAD_REPORT_MS)
+        // The model may still arrive after its config failed; that load is over.
+        if (settled || now - reported < DOWNLOAD_REPORT_MS)
             return;
         reported = now;
         post({ type: "download", modelId, key, received, total: total ?? model.size });
@@ -217,6 +224,7 @@ async function loadModel({ key, modelId, model, config }) {
         error = describe(err);
         throw err;
     } finally {
+        settled = true;
         if (reported)
             post({ type: "downloadEnd", modelId, key, error });
         for (const h of hashes) {

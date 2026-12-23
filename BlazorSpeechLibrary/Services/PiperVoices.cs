@@ -49,7 +49,10 @@ public sealed class PiperVoices : IPiperVoices
             return;
 
         var download = new PiperDownload(IdPrefix + key, parsed, received, total, error);
-        foreach (var handler in handlers.GetInvocationList().Cast<Func<PiperDownload, Task>>())
+        // Started together: a slow handler must not let another one see events out of order.
+        await Task.WhenAll(handlers.GetInvocationList().Cast<Func<PiperDownload, Task>>().Select(Notify));
+
+        async Task Notify(Func<PiperDownload, Task> handler)
         {
             try
             {
@@ -73,7 +76,8 @@ public sealed class PiperVoices : IPiperVoices
         catch (Exception e) when (e is JSDisconnectedException or JSException
                                        or InvalidOperationException or OperationCanceledException)
         {
-            if (!_disposed)
+            // InvalidOperationException: prerendering, where no JS runs; the interactive instance subscribes.
+            if (!_disposed && e is JSException)
                 _logger?.LogWarning(e, "Piper download progress is not available.");
             return null;
         }

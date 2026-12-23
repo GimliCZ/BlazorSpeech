@@ -133,6 +133,22 @@ assert.equal(piper2.disposed, false);
     await sleep(8);
     B.detach(second);
     assert.equal(A.getSpeaking(), false, "the last one stops speech");
+
+    // whoever leaves takes its own texts along, a paused one included
+    const page = A.attach(), layout = A.attach();
+    log = [];
+    await A.speak({ text: "article", client: page });
+    await A.speak({ text: "article 2", client: page, queue: true });
+    await A.speak({ text: "layout", client: layout, queue: true });
+    await sleep(8);
+    A.pause();
+    A.detach(page);
+    await sleep(60);
+    assert.deepEqual(log.map(l => l.split(":")[1]), ["article", "layout"]);
+    assert.equal(A.isSpeaking(), false);
+    await A.speak({ text: "ghost", client: page });
+    assert.equal(A.isSpeaking(), false, "a client that left does not speak");
+    A.detach(layout);
 }
 
 // 7) throwing cancel doesn't break dispose/cancel

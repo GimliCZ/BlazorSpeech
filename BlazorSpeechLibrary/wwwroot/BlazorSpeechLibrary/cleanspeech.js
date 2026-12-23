@@ -516,6 +516,7 @@ class SpeechController {
      * @param {string} [opts.voiceId] - voice id from getVoices() (preferred)
      * @param {boolean} [opts.queue=false]
      * @param {Object} [opts.piper]   - settings only the Piper engine uses; see piper-provider.js
+     * @param {string} [opts.client]  - token from attach(); detach() drops this client's texts
      */
     async speak(opts) {
         this._throwIfDisposed();
@@ -530,8 +531,8 @@ class SpeechController {
 
         // Voices must be known before we can route to the right engine.
         await this.ensureVoices();
-        if (this.disposed || generation !== this._generation)
-            return; // cancelled while waiting
+        if (this.disposed || generation !== this._generation || (opts.client && !clients.has(opts.client)))
+            return; // cancelled, or its client left, while waiting
 
         this.queue.push({
             text: opts.text,
@@ -540,6 +541,7 @@ class SpeechController {
             pitch: opts.pitch,
             volume: opts.volume,
             piper: opts.piper ?? undefined,
+            client: opts.client || undefined,
             voice: opts.voice || undefined,
             voiceId: opts.voiceId || undefined
         });
@@ -652,6 +654,17 @@ class SpeechController {
         const native = this.providers.get(NATIVE_ID);
         if (native && native !== current?.provider)
             safe(native, "cancel", () => native.cancel());
+    }
+
+    /** Drop the texts of one client; the others' texts go on. */
+    dropClient(token) {
+        this.queue = this.queue.filter(item => item.client !== token);
+        const current = this._current;
+        if (current?.item.client !== token)
+            return;
+        this._current = null;
+        safe(current.provider, "cancel", () => current.provider.cancel());
+        this._next();   // also ends a pause: it was this client's text that was paused
     }
 
     cancel() {
@@ -943,13 +956,17 @@ export function attach() {
 }
 
 /**
- * The user with this token is gone. Speech and subscriptions of the others stay;
- * the last one to leave disposes the controller, which stops speech.
+ * The user with this token is gone: its own texts are dropped, the speech and
+ * subscriptions of the others stay. The last one to leave disposes the controller.
  * @param {string} token
  */
 export function detach(token) {
-    if (clients.delete(token) && clients.size === 0)
+    if (!clients.delete(token))
+        return;
+    if (clients.size === 0)
         dispose();
+    else
+        globalThis[CONTROLLER_KEY]?.dropClient(token);
 }
 
 /** Dispose controller and clean up resources, for everyone on the page. Registered engines are kept. */
