@@ -26,8 +26,9 @@ provides simple JavaScript interop for working with browser `SpeechSynthesis` AP
 - Automatic detection of available speech voices
 - Voice loading that never hangs, even where the browser has no voices (OBS, Linux)
 - Built-in Piper engine (WebAssembly, runs in the browser): the same voice on every
-  OS and browser, OBS included; 57 voices in 39 languages, each downloaded once when
-  first used and verified by SHA-256 (no model files in the package)
+  OS and browser, OBS included; 57 voices in 39 languages, downloaded when first
+  used and verified by SHA-256; the browser caches the last one used (no model
+  files in the package)
 - Pluggable engines: browser/OS voices, Piper, or your own
 - Simple integration with Blazor projects
 - Includes `cleanspeech.js` for easy JS interop
@@ -203,7 +204,8 @@ Hugging Face and keeps it in the browser's cache, so later runs, also in OBS,
 load it from the cache and work offline. The cache holds only the most recently
 used voice, so it never grows past one model; switching to another voice
 deletes the previous one. An app that alternates voices can keep more:
-`configurePiper({ maxCachedVoices: 2 })` (0 turns the cache off). See [Security](#security-of-downloaded-voices).
+`configurePiper({ maxCachedVoices: 2 })` or
+`IPiperVoices.SetMaxCachedVoicesAsync(2)` (0 turns the cache off). See [Security](#security-of-downloaded-voices).
 To load a voice in advance, use `IPiperVoices`, which `AddBlazorSpeech()` registers:
 ```razor
 @inject BlazorSpeech.Interfaces.IPiperVoices PiperVoices
@@ -223,11 +225,13 @@ A voice file is trusted only by its content, never by where it came from:
 - A download is read with a hard size limit and hashed (WebCrypto, or a
   built-in SHA-256 where WebCrypto is missing) before anything parses it. A
   mismatch fails the voice; the bytes are not used and not cached.
-- The cache (Cache API, `blazorspeech-piper-v1`) holds only verified files,
-  keyed by their hash, and every read hashes the file again: a changed or
-  damaged entry is deleted and downloaded again. After each load, files of
-  all but the `maxCachedVoices` most recently used voices (default 1) are
-  deleted.
+- The cache (Cache API, `blazorspeech-piper-v1`) holds only verified voice
+  files, keyed by their hash, and every read hashes the file again: a changed
+  or damaged entry is deleted and downloaded again. A small index in the same
+  cache records which voices were used last; it only decides what is deleted:
+  when a voice loads or speaks, the files of all but the `maxCachedVoices` most
+  recently used voices (default 1) are deleted, except files of models still
+  in memory or still loading. A broken index only costs a download.
 - Requests to Hugging Face carry no cookies and no referrer, and a download
   that stalls for 30 s fails (the next voice takes over). Hugging Face still
   sees the user's IP address, browser (User-Agent), the app's origin (the

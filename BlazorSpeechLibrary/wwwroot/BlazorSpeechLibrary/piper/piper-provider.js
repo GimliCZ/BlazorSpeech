@@ -77,6 +77,8 @@ export class PiperProvider {
         this._voices = new Map();
         /** @type {Map<string, object>} key → { id, modelId, promise, resolve, reject, settled } */
         this._loads = new Map();
+        /** @type {Map<number, object>} loadId → unsettled load, also after it left _loads */
+        this._pendingLoads = new Map();
         this._loadSeq = 0;
 
         this._worker = null;
@@ -96,7 +98,7 @@ export class PiperProvider {
      * @param {number} [options.maxLoadedModels] - applies now: extra idle models are unloaded
      * @param {number} [options.maxCachedVoices] - downloaded voices kept in the browser's cache
      *   (default 1, the most recently used; a medium voice is about 60 MB). Applies from the
-     *   next voice that loads; 0 turns the cache off and empties it then.
+     *   next voice that loads or speaks; 0 turns the cache off and empties it now.
      * @param {boolean} [options.allowCrossOrigin] - applies to voices added afterwards
      * @param {string} [options.voiceBaseUrl] - where catalog voices are downloaded from: a
      *   mirror of piper-voices at the catalog's revision (same folder layout), e.g. "/piper-voices/"
@@ -116,6 +118,8 @@ export class PiperProvider {
                 throw new Error("maxCachedVoices must be a whole number of at least 0");
             this._options.maxCachedVoices = maxCachedVoices;
             this._worker?.postMessage({ type: "configure", maxCachedVoices });
+            if (maxCachedVoices === 0)
+                clearCache().catch(() => {});
         }
         if (allowCrossOrigin !== undefined)
             this._options.allowCrossOrigin = !!allowCrossOrigin;
@@ -267,6 +271,7 @@ export class PiperProvider {
             // Store only after the message is out, so a failed worker start can be retried.
             this._post({ type: "load", loadId: load.id, voice: this._workerVoice(voice) });
             this._loads.set(key, load);
+            this._pendingLoads.set(load.id, load);
             return load.promise;
         } catch (err) {
             return Promise.reject(err);
@@ -378,10 +383,9 @@ export class PiperProvider {
         this._disposed = true;
         this._worker?.terminate();
         this._worker = null;
-        for (const load of this._loads.values()) {
-            if (!load.settled)
-                load.reject(new Error("Piper engine disposed"));
-        }
+        for (const load of this._pendingLoads.values())
+            load.reject(new Error("Piper engine disposed"));
+        this._pendingLoads.clear();
         this._loads.clear();
         this._audio?.close().catch(() => {});
         this._audio = null;
@@ -446,8 +450,10 @@ export class PiperProvider {
         if (!load)
             return;
         this._loads.delete(key);
-        if (!load.settled)
+        if (!load.settled) {
+            this._pendingLoads.delete(load.id);
             load.reject(new Error(`Piper voice '${key}' was ${reason} before it finished loading`));
+        }
     }
 
     _unloadIfUnused(modelId) {
@@ -505,21 +511,27 @@ export class PiperProvider {
         switch (msg?.type) {
             case "loaded":
             case "loadError":
-                for (const [key, load] of this._loads) {
-                    if (load.id !== msg.loadId)
-                        continue;
-                    if (msg.type === "loaded") {
-                        load.resolve();
-                    } else {
-                        this._loads.delete(key);
-                        load.reject(new Error(msg.message));
+            {
+                const load = this._pendingLoads.get(msg.loadId);
+                if (!load)
+                    break;
+                this._pendingLoads.delete(msg.loadId);
+                if (msg.type === "loaded") {
+                    load.resolve();
+                } else {
+                    for (const [key, current] of this._loads) {
+                        if (current === load)
+                            this._loads.delete(key);
                     }
+                    load.reject(new Error(msg.message));
                 }
                 break;
+            }
             case "unloaded":
-                // The worker dropped the model; a later preload must load it again.
+                // The worker dropped the model; a later preload must load it again. A load
+                // still running is dropped too, so its later "loaded" can't mark it ready.
                 for (const [key, load] of this._loads) {
-                    if (load.modelId === msg.modelId && load.settled)
+                    if (load.modelId === msg.modelId)
                         this._loads.delete(key);
                 }
                 break;
@@ -545,10 +557,9 @@ export class PiperProvider {
         console.error("CLEAN SPEECH:", error);
         this._worker?.terminate();
         this._worker = null;
-        for (const load of this._loads.values()) {
-            if (!load.settled)
-                load.reject(error);
-        }
+        for (const load of this._pendingLoads.values())
+            load.reject(error);
+        this._pendingLoads.clear();
         this._loads.clear();
         if (this._job)
             this._fail(this._job, error);

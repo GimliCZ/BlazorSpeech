@@ -10,7 +10,7 @@
 <div class="speech-demo">
     <h1>BlazorSpeech Example</h1>
     <p class="subtitle">
-        The browser's own voices plus Piper voices that run in the browser and sound the same everywhere, OBS included. A Piper voice is downloaded once, when it is first used, and checked against its SHA-256.
+        The browser's own voices plus Piper voices that run in the browser and sound the same everywhere, OBS included. A Piper voice is downloaded when it is first used and checked against its SHA-256; the browser caches the last one used.
         <a href="obs">Automatic test for OBS and browsers</a>
     </p>
 
@@ -167,7 +167,6 @@
     };
 
     private readonly CancellationTokenSource lifetime = new();
-    private readonly HashSet<string> preloaded = [];
 
     private string text { get; set; } = Samples["en-US"];
     private string language { get; set; } = "en-US";
@@ -178,7 +177,8 @@
 
     private bool isSpeaking { get; set; }
     private bool isLoadingVoices { get; set; }
-    private bool isPreloading { get; set; }
+    private int preloadsRunning;
+    private bool isPreloading => preloadsRunning > 0;
     private bool subscribed;
     private string? errorMessage { get; set; }
     private string? statusMessage { get; set; }
@@ -202,10 +202,25 @@
         // user picks it or a language, and the browser keeps just the last one in its cache.
     }
 
-    /// <summary>A Piper voice picked in the list is downloaded and loaded right away, so its first sentence doesn't wait.</summary>
+    /// <summary>
+    ///     A Piper voice picked in the list is downloaded and loaded once the choice settles, so its
+    ///     first sentence doesn't wait. The delay keeps arrow keys in the list from downloading
+    ///     every voice passed. Loading a voice that is already loaded costs nothing.
+    /// </summary>
     private async Task OnVoiceSelectedAsync()
     {
-        if (selectedVoiceId.StartsWith("piper:", StringComparison.Ordinal) && !preloaded.Contains(selectedVoiceId))
+        var id = selectedVoiceId;
+        if (!id.StartsWith("piper:", StringComparison.Ordinal))
+            return;
+        try
+        {
+            await Task.Delay(800, lifetime.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        if (id == selectedVoiceId)
             await PreloadAsync();
     }
 
@@ -304,24 +319,28 @@
     {
         var id = selectedVoiceId;
         var name = voices.FirstOrDefault(v => v.Id == id)?.Name ?? id;
-        isPreloading = true;
+        preloadsRunning++;
         errorMessage = null;
         statusMessage = $"Loading {name}...";
         var watch = Stopwatch.StartNew();
         try
         {
             await Piper.PreloadAsync(id, lifetime.Token);
-            preloaded.Add(id);
-            statusMessage = $"{name} is ready (model loaded in {watch.ElapsedMilliseconds} ms).";
+            // Report only on the voice still selected; another one may have been picked meanwhile.
+            if (id == selectedVoiceId)
+                statusMessage = $"{name} is ready (model loaded in {watch.ElapsedMilliseconds} ms).";
         }
         catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {
-            statusMessage = null;
-            errorMessage = $"Preload failed: {ex.Message}";
+            if (id == selectedVoiceId)
+            {
+                statusMessage = null;
+                errorMessage = $"Preload failed: {ex.Message}";
+            }
         }
         finally
         {
-            isPreloading = false;
+            preloadsRunning--;
         }
     }
 
@@ -337,7 +356,7 @@
         var piper = voices.Where(v => v.Engine == "piper").ToList();
         var voice = piper.FirstOrDefault(v => Normalize(v.LanguageTag) == Normalize(tag))
                     ?? piper.FirstOrDefault(v => Primary(v.LanguageTag) == Primary(tag));
-        if (voice is null || !preloaded.Add(voice.Id))
+        if (voice is null)
             return;
         var watch = Stopwatch.StartNew();
         try
@@ -347,7 +366,6 @@
         }
         catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {
-            preloaded.Remove(voice.Id);
             statusMessage = $"Could not preload {voice.Name}: {ex.Message}";
         }
         if (!lifetime.IsCancellationRequested)

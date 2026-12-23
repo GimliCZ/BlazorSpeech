@@ -9,8 +9,10 @@ Chrome, Edge and Firefox on any OS.
 
 Needs the .NET 10 SDK, Node.js 18+ with npm, and internet access on the first
 build (it copies the WebAssembly runtime from npm). The browser downloads a
-Piper voice from Hugging Face the first time it is used (about 60 MB each,
-verified by SHA-256) and loads it from its cache afterwards.
+Piper voice from Hugging Face when it is used (about 60 MB each, verified by
+SHA-256). The player page keeps the library's default of one cached voice, so
+switching voices downloads again; the OBS test raises it to its five voices, so
+its second run works from the cache, also offline.
 
 ```sh
 dotnet run --project BlazorSpeechExample

@@ -81,6 +81,27 @@ if (PIPER_VOICES.length === 0) {
     assert.throws(() => PIPER_VOICES.push({}), TypeError, "catalog is frozen");
     assert.throws(() => { "use strict"; PIPER_VOICES[0].model.sha256 = hex; }, TypeError);
 }
+
+// A model the worker evicted while it was still loading: the preload settles, but a later
+// preload loads it again instead of reporting a model the worker no longer has.
+{
+    const q = new PiperProvider();
+    const sent = [];
+    q._worker = { postMessage: m => sent.push(m), terminate() {} };
+    q.addVoice({ key: "own", name: "Own", lang: "en", modelUrl: "/v/own.onnx", configUrl: "/v/own.onnx.json" });
+    const first = q.preload("own");
+    const loadMsg = sent.find(m => m.type === "load");
+    q._onWorkerMessage({ type: "unloaded", modelId: loadMsg.voice.modelId });
+    q._onWorkerMessage({ type: "loaded", loadId: loadMsg.loadId });
+    await first;
+    const before = sent.filter(m => m.type === "load").length;
+    q.preload("own");
+    assert.equal(sent.filter(m => m.type === "load").length, before + 1, "loads again");
+    // dispose rejects a load that is still pending
+    const pending = q.preload("own");
+    q.dispose();
+    await assert.rejects(pending, /disposed/);
+}
 p.dispose();
 
 console.log("ALL OK");

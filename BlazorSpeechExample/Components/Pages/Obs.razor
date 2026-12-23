@@ -128,6 +128,10 @@
                 (_environment.ObsPluginVersion is { } obs ? $"OBS browser plugin {obs}; " : "") +
                 $"languages {string.Join(", ", _environment.Languages)}; {_environment.UserAgent}");
 
+            // The test uses five Piper voices; keep them all cached so later runs (and OBS
+            // without internet) don't download them again. Apps keep the default of one.
+            await Piper.SetMaxCachedVoicesAsync(5, _lifetime.Token);
+
             await LoadVoicesAsync();
             var native = _voices.Where(v => v.Engine == "native").ToList();
 

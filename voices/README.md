@@ -73,8 +73,9 @@ data). `path`, `model` and `config` are written by `pin-voices.mjs`.
 
 To move to a newer piper-voices revision, change `revision`, run
 `check-catalog.mjs`, then `pin-voices.mjs` for all voices, and review the diff.
-Browsers keep old files in their cache until `prunePiperCache()` (JS) or
-`ClearCacheAsync()` (C#) removes them.
+Old files leave the browser's cache when another voice is used (the cache
+keeps only the most recently used voices), or with `prunePiperCache()` (JS) or
+`ClearCacheAsync()` (C#).
 
 `PIPER_VOICES_BASE_URL` replaces `https://huggingface.co/rhasspy/piper-voices/resolve`
 for the tools (a mirror with the same layout, or a local server in tests).

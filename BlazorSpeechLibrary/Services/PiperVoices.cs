@@ -43,6 +43,14 @@ public sealed class PiperVoices : IPiperVoices
         await module.InvokeAsync<bool>("clearPiperCache", ct);
     }
 
+    public async ValueTask SetMaxCachedVoicesAsync(int maxCachedVoices, CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxCachedVoices);
+        var module = await _moduleTask.Value;
+        await module.InvokeVoidAsync("configurePiper", ct, new { maxCachedVoices });
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_disposed)

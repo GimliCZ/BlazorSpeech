@@ -34,7 +34,8 @@ export class IntegrityError extends Error {}
  * @param {{url: string, sha256?: string, size?: number}} file
  * @param {object} [options]
  * @param {"model"|"config"} [options.kind="model"]
- * @param {CacheStorage|null} [options.caches] - defaults to globalThis.caches (absent outside secure contexts)
+ * @param {CacheStorage|null} [options.caches] - defaults to globalThis.caches (absent outside secure contexts); null = don't cache
+ * @param {RequestCache} [options.cacheMode] - fetch cache mode; default "no-store" when the Cache API keeps the file, else "default"
  * @param {typeof fetch} [options.fetch]
  * @param {(bytes: number, total: number|undefined) => void} [options.onProgress]
  * @returns {Promise<Uint8Array>}
@@ -59,7 +60,7 @@ export async function loadFile(file, options = {}) {
     // Bypass the HTTP cache only when the verified bytes go into the Cache API,
     // so files that can't be cached here still benefit from the HTTP cache.
     const bytes = await download(fetchFn, file.url, size ?? MAX_UNKNOWN_SIZE[kind], size !== undefined,
-        options.onProgress, cache ? "no-store" : "default", options.stallTimeoutMs ?? STALL_TIMEOUT_MS);
+        options.onProgress, options.cacheMode ?? (cache ? "no-store" : "default"), options.stallTimeoutMs ?? STALL_TIMEOUT_MS);
     if (sha256) {
         const actual = await sha256Hex(bytes);
         if (actual !== sha256)

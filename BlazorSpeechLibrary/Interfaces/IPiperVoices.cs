@@ -25,4 +25,14 @@ public interface IPiperVoices : IAsyncDisposable
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     ValueTask ClearCacheAsync(CancellationToken ct = default);
+
+    /// <summary>
+    ///     Sets how many downloaded voices the browser keeps in its cache (default 1, the most
+    ///     recently used; a medium voice is about 60 MB). Raise it for an app that alternates
+    ///     voices, so switching doesn't download again. 0 turns the cache off and empties it.
+    ///     Applies to the whole page.
+    /// </summary>
+    /// <param name="maxCachedVoices">Number of voices, 0 or more.</param>
+    /// <param name="ct">Cancellation token.</param>
+    ValueTask SetMaxCachedVoicesAsync(int maxCachedVoices, CancellationToken ct = default);
 }

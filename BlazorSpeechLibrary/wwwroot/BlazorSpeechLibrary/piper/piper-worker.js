@@ -68,8 +68,10 @@ self.onmessage = ({ data: msg }) => {
                 maxLoadedModels = msg.maxLoadedModels;
                 evict();
             }
-            if (Number.isInteger(msg.maxCachedVoices) && msg.maxCachedVoices >= 0)
+            if (Number.isInteger(msg.maxCachedVoices) && msg.maxCachedVoices >= 0) {
                 maxCachedVoices = msg.maxCachedVoices;
+                lastUsed = "";
+            }
             break;
         case "load": {
             const entry = getModel(msg.voice);
@@ -132,7 +134,13 @@ function getModel(voice) {
         return entry;
     }
 
-    entry = { promise: loadModel(voice), refs: 0, retired: false, disposed: false };
+    entry = {
+        promise: loadModel(voice),
+        refs: 0,
+        retired: false,
+        disposed: false,
+        hashes: [voice.model?.sha256, voice.config?.sha256].filter(Boolean)
+    };
     models.set(voice.modelId, entry);
     entry.promise.catch(() => {
         // Let the next request try again.
@@ -173,7 +181,12 @@ function disposeIfUnused(entry) {
 
 async function loadModel({ key, model, config }) {
     // Hash-verified (and cached) when the voice carries SHA-256 values; see piper-store.js.
-    const cache = maxCachedVoices > 0 ? undefined : null;   // undefined = the browser's Cache API
+    // Only fully hashed voices are cached (so the cache limit can track them), and only when
+    // caching is on; maxCachedVoices 0 also keeps them out of the HTTP cache.
+    const cacheable = !!(model.sha256 && config.sha256);
+    const cache = cacheable && maxCachedVoices > 0
+        ? {}                                                   // the browser's Cache API
+        : { caches: null, cacheMode: cacheable ? "no-store" : undefined };
     const hashes = [model.sha256, config.sha256].filter(Boolean);
     for (const h of hashes)
         loadingHashes.set(h, (loadingHashes.get(h) ?? 0) + 1);
@@ -192,24 +205,65 @@ async function loadModel({ key, model, config }) {
 
 async function loadVerified({ key, model, config }, cache) {
     const [configBytes, modelBytes] = await Promise.all([
-        loadFile(config, { kind: "config", caches: cache }),
-        loadFile(model, { kind: "model", caches: cache })
+        loadFile(config, { kind: "config", ...cache }),
+        loadFile(model, { kind: "model", ...cache })
     ]).catch(err => {
         throw new Error(`Voice '${key}': ${describe(err)}`);
     });
-    if (model.sha256 && config.sha256) {
-        // Keep only the most recently used voices cached (default: this one).
-        const retain = maxCachedVoices > 0
-            ? retainRecentVoices({ model: model.sha256, config: config.sha256 }, maxCachedVoices, undefined, loadingHashes)
-            : clearCache();
-        retain.catch(err => console.warn("CLEAN SPEECH: Piper cache cleanup failed:", err?.message ?? err));
-    }
     const parsed = parseVoiceConfig(configBytes, config.url);
     const session = await ort.InferenceSession.create(modelBytes, {
         executionProviders: ["wasm"],
         graphOptimizationLevel: "all"
     });
+    // Only a voice that actually works counts as used (and may evict others).
+    markUsed({ model, config });
     return { session, config: parsed };
+}
+
+let lastUsed = "";
+
+/**
+ * Files never deleted by a cleanup: those of loads in progress (another load may be
+ * writing them) and of models in memory (a voice that keeps speaking from memory
+ * must not lose its cached files to a one-off load of another voice).
+ */
+const keepNow = {
+    has(hash) {
+        if (loadingHashes.has(hash))
+            return true;
+        for (const entry of models.values()) {
+            if (entry.hashes.includes(hash))
+                return true;
+        }
+        return false;
+    }
+};
+
+/**
+ * Keep only the most recently *used* voices cached: called when a model
+ * loads and whenever a loaded model speaks, so a voice that keeps speaking
+ * from memory is not evicted by a one-off load of another voice.
+ */
+function markUsed({ model, config }) {
+    if (!model?.sha256 || !config?.sha256)
+        return;
+    const id = `${model.sha256}|${config.sha256}|${maxCachedVoices}`;
+    if (id === lastUsed)
+        return;
+    lastUsed = id;
+    const retain = maxCachedVoices > 0
+        ? withCacheLock(() => retainRecentVoices({ model: model.sha256, config: config.sha256 }, maxCachedVoices, undefined, keepNow))
+        : clearCache();
+    retain.catch(err => {
+        lastUsed = "";
+        console.warn("CLEAN SPEECH: Piper cache cleanup failed:", err?.message ?? err);
+    });
+}
+
+/** Serialize cache cleanups across pages and OBS sources of this origin (Web Locks), where available. */
+function withCacheLock(fn) {
+    const locks = self.navigator?.locks;
+    return locks ? locks.request("BlazorSpeech.piper.cache", fn) : fn();
 }
 
 /* ---------- phonemizer ---------- */
@@ -306,7 +360,7 @@ function* phonemizeBatches(chunks) {
 
 /* ---------- synthesis ---------- */
 
-async function synth({ jobId, text, lengthFactor, speakerId }, job, entry) {
+async function synth({ jobId, voice, text, lengthFactor, speakerId }, job, entry) {
     try {
         if (job.cancelled)
             return;
@@ -316,6 +370,7 @@ async function synth({ jobId, text, lengthFactor, speakerId }, job, entry) {
             return;
 
         const { session, config } = model;
+        markUsed(voice);
         const chunks = splitText(text);
         const inference = config.inference ?? {};
         const factor = Number.isFinite(lengthFactor) && lengthFactor > 0 ? lengthFactor : 1;
