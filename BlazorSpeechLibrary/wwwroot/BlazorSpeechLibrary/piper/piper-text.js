@@ -10,32 +10,22 @@ const ABBREVIATIONS = new Set([
     "st", "sv", "vs", "etc", "např", "tzv", "tj", "resp", "cca", "apod", "č", "str", "ul", "no"
 ]);
 
+/** More of them in German; "bzw." etc. are followed by a capitalized noun there. */
+const GERMAN_ABBREVIATIONS = new Set([
+    "z", "d", "h", "u", "a", "o", "ä", "bzw", "ca", "nr", "hr", "fr", "evtl", "ggf", "inkl", "max", "min", "mio", "mrd"
+]);
+
 /**
- * Split text into chunks of at most MAX_CHUNK_CHARS made of whole sentences.
- * The first chunk is a single sentence so it starts playing while the rest is
- * synthesized. Pieces are joined with a space, never glued together.
+ * Split text into sentences, each synthesized on its own as Piper does, so the
+ * first one plays while the rest is synthesized. A sentence longer than
+ * MAX_CHUNK_CHARS comes in pieces; only the last one ends the sentence.
  * @param {string} text
- * @returns {string[]}
+ * @param {string} [lang] - language of the voice, e.g. "de"
+ * @returns {{text: string, endsSentence: boolean}[]}
  */
-export function splitText(text) {
-    const chunks = [];
-    let current = "";
-
-    const flush = () => {
-        if (current)
-            chunks.push(current);
-        current = "";
-    };
-
-    for (const sentence of splitSentences(String(text ?? ""))) {
-        for (const piece of limitLength(sentence)) {
-            if (current && (chunks.length === 0 || current.length + 1 + piece.length > MAX_CHUNK_CHARS))
-                flush();
-            current = current ? `${current} ${piece}` : piece;
-        }
-    }
-    flush();
-    return chunks;
+export function splitText(text, lang) {
+    return splitSentences(String(text ?? ""), lang).flatMap(sentence =>
+        limitLength(sentence).map((piece, i, all) => ({ text: piece, endsSentence: i === all.length - 1 })));
 }
 
 /**
@@ -43,17 +33,21 @@ export function splitText(text) {
  * letter, a quote or a digit (or the end of the text), and at line breaks.
  * Dots inside numbers ("$5.00", "17.12.2026"), after ordinals ("17. prosince"),
  * initials ("J. R. R.") and common abbreviations ("Dr.", "např.") do not.
+ * German writes months and nouns with a capital, so there a one- or two-digit
+ * number with a dot ("17. Dezember") does not end a sentence either.
  * @param {string} text
+ * @param {string} [lang]
  * @returns {string[]}
  */
-export function splitSentences(text) {
+export function splitSentences(text, lang) {
+    const german = /^de\b/i.test(lang ?? "");
     const sentences = [];
     const boundary = /([.!?…]+)["'”’»)\]]*(?=\s|$)|\n+/gu;
     let start = 0;
     let match;
     while ((match = boundary.exec(text))) {
         const end = match.index + match[0].length;
-        if (match[0][0] === "\n" || isSentenceEnd(text, match.index, match[1], end)) {
+        if (match[0][0] === "\n" || isSentenceEnd(text, match.index, match[1], end, german)) {
             const sentence = text.slice(start, end).trim();
             if (sentence)
                 sentences.push(sentence);
@@ -66,7 +60,7 @@ export function splitSentences(text) {
     return sentences;
 }
 
-function isSentenceEnd(text, index, terminator, end) {
+function isSentenceEnd(text, index, terminator, end, german) {
     if (/[!?…]/u.test(terminator))
         return true;
 
@@ -77,6 +71,8 @@ function isSentenceEnd(text, index, terminator, end) {
     const next = /^\s*(\S)/u.exec(text.slice(end))?.[1];
     if (next === undefined)
         return true;
+    if (german && (/^\p{N}{1,2}$/u.test(before) || GERMAN_ABBREVIATIONS.has(before.toLowerCase())))
+        return false;
     if (/\p{Lu}/u.test(next) || /["'„“«(\[]/u.test(next))
         return true;
     // "Bylo jich 5. 6 jich přišlo" is rare; "17. 12. 2026" is common: a number

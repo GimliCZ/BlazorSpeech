@@ -64,6 +64,7 @@ const voiceList = root => join(root, "BlazorSpeechLibrary", "wwwroot", "BlazorSp
     assert.match(md, /## Voices \(4,/);
     assert.match(md, /`en_US-ryan-high` \| NC/);
 
+    assert.equal(jirka.speakers, undefined, "one speaker: nothing to list");
     r = await run("scaffold-voices.mjs", ["--root", root]);
     assert.match(r.out, /0 file\(s\) changed/, "second run changes nothing");
     rmSync(root, { recursive: true, force: true });
@@ -86,6 +87,9 @@ for (const [voices, revision, why] of [
     [[{ ...pinned(cs), path: "cs/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo/resolve/main/x/cs_CZ-jirka-medium" }], REV, /plain names/],
     [[{ ...pinned(cs), path: "http:evil.example/cs_CZ-jirka-medium" }], REV, /plain names/],
     [[{ ...pinned(cs), pinned: "f".repeat(40) }], REV, /not at the catalog's revision/],
+    [[{ ...pinned(cs), speakers: ["a", 'b"'], defaultSpeaker: "a" }], REV, /"speakers" must be/],
+    [[{ ...pinned(cs), speakers: ["a", "a"], defaultSpeaker: "a" }], REV, /"speakers" must be/],
+    [[{ ...pinned(cs), speakers: ["a", "b"], defaultSpeaker: "c" }], REV, /"defaultSpeaker" must be/],
     [[pinned(cs)], "main", /full piper-voices commit id/]
 ]) {
     const root = makeRepo(voices, revision);
@@ -100,6 +104,8 @@ assert.deepEqual(redFlags("Dataset: x\nLicense: CC0\nFine-tuned from: rdh"), [])
 assert.equal(redFlags("Fine-tuned from U.S. English lessac (medium)").length, 1);
 assert.equal(redFlags("License: CC BY-NC-SA 4.0").length, 1);
 assert.equal(redFlags("License: See URL").length, 1);
+assert.deepEqual(redFlags("License: CC0\n## Training\nSee URL"), [], "only the license line counts");
+assert.deepEqual(redFlags("Base model for finetuning, replacing lessac."), []);
 assert.equal(redFlags("Base: ryan (low)").length, 1);
 assert.equal(redFlags("Fine-tuned from ja_JP-hi_fi_captain-medium").length, 1);
 assert.equal(redFlags("For non commercial use only").length, 1);

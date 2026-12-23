@@ -81,24 +81,73 @@
         <div class="form-group">
             <label>Rate: @rate.ToString("F1")</label>
             <input type="range" min="0.1" max="2.0" step="0.1"
-                   value="@rate"
+                   value="@Invariant(rate)"
                    @oninput="OnRateChanged"/>
         </div>
 
         <div class="form-group">
             <label>Pitch: @pitch.ToString("F1")</label>
             <input type="range" min="0.0" max="2.0" step="0.1"
-                   value="@pitch"
+                   value="@Invariant(pitch)"
                    @oninput="OnPitchChanged"/>
         </div>
 
         <div class="form-group">
             <label>Volume: @volume.ToString("F1")</label>
             <input type="range" min="0.0" max="1.0" step="0.1"
-                   value="@volume"
+                   value="@Invariant(volume)"
                    @oninput="OnVolumeChanged"/>
         </div>
     </div>
+
+    @if (SelectedVoice is { Engine: "piper" } piperVoice)
+    {
+        <div class="card">
+            <h2>Piper Settings</h2>
+
+            @if (piperVoice.Speakers.Count > 1)
+            {
+                <div class="form-group">
+                    <label>Speaker (@piperVoice.Speakers.Count in this voice)</label>
+                    <select @bind="speaker">
+                        <option value="">Default (@piperVoice.DefaultSpeaker)</option>
+                        @foreach (var name in piperVoice.Speakers)
+                        {
+                            <option value="@name">@name</option>
+                        }
+                    </select>
+                </div>
+            }
+
+            @* Until a slider is moved, its setting stays null: the voice's own value. *@
+            <div>
+                <div class="form-group">
+                    <label>Length scale: @Show(lengthScale) (higher is slower)</label>
+                    <input type="range" min="0.5" max="2" step="0.05" value="@Invariant(lengthScale ?? 1)"
+                           @oninput="e => lengthScale = Parse(e)"/>
+                </div>
+                <div class="form-group">
+                    <label>Noise scale: @Show(noiseScale) (how much the sound varies)</label>
+                    <input type="range" min="0" max="2" step="0.05" value="@Invariant(noiseScale ?? 0.5f)"
+                           @oninput="e => noiseScale = Parse(e)"/>
+                </div>
+                <div class="form-group">
+                    <label>Noise W: @Show(noiseW) (how much the rhythm varies)</label>
+                    <input type="range" min="0" max="2" step="0.05" value="@Invariant(noiseW ?? 0.35f)"
+                           @oninput="e => noiseW = Parse(e)"/>
+                </div>
+                <div class="form-group">
+                    <label>Silence between sentences: @sentenceSilence.ToString("F1") s</label>
+                    <input type="range" min="0" max="3" step="0.1" value="@Invariant(sentenceSilence)"
+                           @oninput="e => sentenceSilence = Parse(e) ?? 0"/>
+                </div>
+                <div class="form-group">
+                    <label><input type="checkbox" @bind="normalizeAudio"/> Every sentence at full volume</label>
+                </div>
+                <button class="btn btn-outline" @onclick="ResetPiper">Use the voice's own settings</button>
+            </div>
+        </div>
+    }
 
     <div class="actions">
         <button class="btn btn-primary" @onclick="SpeakAsync"
@@ -175,6 +224,15 @@
     private float pitch { get; set; } = 1.0f;
     private float volume { get; set; } = 1.0f;
 
+    private string speaker { get; set; } = "";
+    private float? lengthScale { get; set; }
+    private float? noiseScale { get; set; }
+    private float? noiseW { get; set; }
+    private float sentenceSilence { get; set; }
+    private bool normalizeAudio { get; set; }
+
+    private VoiceInfo? SelectedVoice => voices.FirstOrDefault(v => v.Id == selectedVoiceId);
+
     private bool isSpeaking { get; set; }
     private bool isLoadingVoices { get; set; }
     private int preloadsRunning;
@@ -209,6 +267,7 @@
     /// </summary>
     private async Task OnVoiceSelectedAsync()
     {
+        speaker = "";   // speakers belong to one voice
         var id = selectedVoiceId;
         if (!id.StartsWith("piper:", StringComparison.Ordinal))
             return;
@@ -292,7 +351,8 @@
                 Rate = rate,
                 Pitch = pitch,
                 Volume = volume,
-                Queue = false
+                Queue = false,
+                Piper = SelectedVoice?.Engine == "piper" ? PiperSettings() : null
             };
 
             await Speech.SpeakAsync(text, options, lifetime.Token);
@@ -302,6 +362,34 @@
             errorMessage = $"Speak failed: {ex.Message}";
         }
     }
+
+    private PiperOptions PiperSettings()
+    {
+        return new PiperOptions
+        {
+            Speaker = speaker == "" ? null : speaker,
+            LengthScale = lengthScale,
+            NoiseScale = noiseScale,
+            NoiseW = noiseW,
+            SentenceSilence = TimeSpan.FromSeconds(sentenceSilence),
+            NormalizeAudio = normalizeAudio
+        };
+    }
+
+    private void ResetPiper()
+    {
+        lengthScale = noiseScale = noiseW = null;
+        sentenceSilence = 0;
+        normalizeAudio = false;
+    }
+
+    private static string Show(float? value) => value?.ToString("F2") ?? "the voice's own";
+
+    // Browsers read and send range values with a dot, whatever the server's culture is.
+    private static string Invariant(float value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static float? Parse(ChangeEventArgs e) =>
+        float.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
 
     private async Task StopAsync()
     {

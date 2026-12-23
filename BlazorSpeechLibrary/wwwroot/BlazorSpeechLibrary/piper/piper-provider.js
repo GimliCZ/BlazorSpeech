@@ -29,6 +29,15 @@
 //   rate   → Piper length_scale (tempo changes, pitch stays)
 //   pitch  → playback rate, with length_scale compensating so tempo stays (approximation)
 //   volume → gain
+// Piper's own settings (SpeechOptions.Piper in C#), passed as speak({ piper: { … } })
+// and ignored by other engines; each defaults to the voice's own value:
+//   speaker         → who speaks in a multi-speaker voice: a name from the voice's
+//                     speakers (e.g. "p239" in VCTK) or a speaker id
+//   lengthScale     → 0.1–10, how long sounds are (Piper's own speed; rate divides it)
+//   noiseScale      → 0–2, how much the sound varies (0 = flat, the same every time)
+//   noiseW          → 0–2, how much the rhythm varies
+//   sentenceSilence → 0–10, seconds of silence between sentences
+//   normalizeAudio  → true: every sentence at full volume
 // Audio needs a running AudioContext. OBS allows that without user interaction;
 // a normal browser tab needs a click on the page first. If audio stays blocked,
 // the utterance fails with error "not-allowed" (like the browser's own voices).
@@ -167,7 +176,9 @@ export class PiperProvider {
                 modelSize: entry.model.size,
                 configUrl: url(".onnx.json"),
                 configSha256: entry.config.sha256,
-                configSize: entry.config.size
+                configSize: entry.config.size,
+                speakers: entry.speakers,
+                defaultSpeaker: entry.defaultSpeaker
             });
             this._catalogKeys.add(entry.key);
         }
@@ -186,7 +197,9 @@ export class PiperProvider {
      * @param {number} [voice.modelSize] - bytes
      * @param {string} [voice.configSha256]
      * @param {number} [voice.configSize]
-     * @param {number} [voice.speakerId] - for multi-speaker models
+     * @param {string[]} [voice.speakers] - names of a multi-speaker model's speakers, to list in getVoices()
+     * @param {string|number} [voice.defaultSpeaker] - speaker name or id used when an utterance names none
+     * @param {number} [voice.speakerId] - older name of defaultSpeaker
      * @param {boolean} [voice.isDefault]
      * @param {boolean} [voice.preload]
      */
@@ -219,7 +232,8 @@ export class PiperProvider {
             config,
             // Same hashes = same files, whatever URL they come from.
             modelId: verified ? `sha256:${model.sha256}|${config.sha256}` : `${model.url}|${config.url}`,
-            speakerId: Number.isInteger(voice.speakerId) ? voice.speakerId : undefined,
+            speakers: speakerNames(voice),
+            defaultSpeaker: speakerRef(voice.defaultSpeaker) ?? speakerRef(voice.speakerId),
             isDefault: !!voice.isDefault
         };
 
@@ -291,7 +305,9 @@ export class PiperProvider {
             lang: v.lang,
             voiceUri: v.key,
             isDefault: v.isDefault,
-            isLocalService: true
+            isLocalService: true,
+            speakers: v.speakers,
+            defaultSpeaker: v.defaultSpeaker === undefined ? undefined : String(v.defaultSpeaker)
         }));
     }
 
@@ -309,6 +325,7 @@ export class PiperProvider {
         const rate = clamp(item.rate, 0.25, 4, 1);
         const pitch = clamp(item.pitch, 0.5, 2, 1);
         const volume = clamp(item.volume, 0, 1, 1);
+        const piper = item.piper ?? {};
 
         let ctx;
         try {
@@ -330,6 +347,7 @@ export class PiperProvider {
             playbackRate: pitch,
             sources: new Set(),
             nextTime: 0,
+            sentenceSilence: clamp(piper.sentenceSilence, 0, 10, 0),
             started: false,
             synthDone: false,
             autoplayTimer: null
@@ -345,7 +363,12 @@ export class PiperProvider {
                 voice: this._workerVoice(descriptor),
                 text: item.text,
                 lengthFactor: pitch / rate,
-                speakerId: descriptor.speakerId
+                speaker: speakerRef(piper.speaker),
+                defaultSpeaker: descriptor.defaultSpeaker,
+                lengthScale: clamp(piper.lengthScale, 0.1, 10, undefined),
+                noiseScale: clamp(piper.noiseScale, 0, 2, undefined),
+                noiseW: clamp(piper.noiseW, 0, 2, undefined),
+                normalizeAudio: piper.normalizeAudio === true
             });
         } catch (err) {
             this._fail(job, err);
@@ -565,7 +588,7 @@ export class PiperProvider {
             this._fail(this._job, error);
     }
 
-    _playChunk({ jobId, samples, sampleRate }) {
+    _playChunk({ jobId, samples, sampleRate, endsSentence }) {
         const job = this._job;
         if (!job || job.id !== jobId || !samples?.length)
             return;
@@ -580,7 +603,7 @@ export class PiperProvider {
         source.connect(job.gain);
 
         const startAt = Math.max(ctx.currentTime + 0.02, job.nextTime);
-        job.nextTime = startAt + buffer.duration / job.playbackRate;
+        job.nextTime = startAt + buffer.duration / job.playbackRate + (endsSentence ? job.sentenceSilence : 0);
         job.sources.add(source);
         source.onended = () => {
             job.sources.delete(source);
@@ -639,6 +662,20 @@ export class PiperProvider {
     }
 }
 
+/** A speaker name or id, or undefined. */
+function speakerRef(value) {
+    return (typeof value === "string" && value) || (Number.isInteger(value) && value >= 0) ? value : undefined;
+}
+
+function speakerNames(voice) {
+    const names = voice.speakers;
+    if (names === undefined || names === null)
+        return undefined;
+    if (!Array.isArray(names) || !names.every(n => typeof n === "string" && n))
+        throw new Error(`Piper voice '${voice.key}': speakers must be a list of names`);
+    return names.length ? [...names] : undefined;
+}
+
 /** The page-wide engine, registered with BlazorSpeech on first use. */
 function engine() {
     let instance = globalThis[INSTANCE_KEY];
@@ -655,7 +692,7 @@ export function addPiperCatalogVoices(keys) {
     engine().addCatalogVoices(keys);
 }
 
-/** The built-in catalog: [{ key, name, lang, license, path, model: { sha256, size }, config: { sha256, size } }]. */
+/** The built-in catalog: [{ key, name, lang, license, path, model: { sha256, size }, config: { sha256, size }, speakers?, defaultSpeaker? }]. */
 export function getPiperCatalog() {
     return PIPER_VOICES;
 }

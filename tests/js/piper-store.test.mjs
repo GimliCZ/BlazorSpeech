@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const store = await import(join(here, "../../BlazorSpeechLibrary/wwwroot/BlazorSpeechLibrary/piper/piper-store.js"));
 const { auditOnnx } = await import(join(here, "../../voices/tools/onnx-audit.mjs"));
-const { formatCatalog } = await import(join(here, "../../voices/tools/pin-voices.mjs"));
+const { formatCatalog, speakersOf } = await import(join(here, "../../voices/tools/pin-voices.mjs"));
 const tools = join(here, "../../voices/tools");
 
 const sha = data => createHash("sha256").update(data).digest("hex");
@@ -261,6 +261,29 @@ const ifNode = bytesField(1, [...strField(4, "If"), ...bytesField(5, [...strFiel
 assert.match(auditOnnx(onnx({ nodes: [ifNode] })).problems.join(), /x\.y::Evil/);
 assert.match(auditOnnx(enc.encode("<html>not a model</html>")).problems.join(), /no graph|well-formed/);
 assert.match(auditOnnx(onnx().slice(0, 10)).problems.join(), /well-formed|no graph/);
+
+// ---------- speakers and phoneme tables in a config ----------
+for (const [bad, why] of [
+    [{ num_speakers: 2, default_speaker_id: 2 }, /default_speaker_id/],
+    [{ num_speakers: 2, speaker_id_map: { a: 0, b: 5 } }, /speaker_id_map/],
+    [{ num_speakers: 2, speaker_id_map: [0, 1] }, /speaker_id_map/],
+    [{ num_symbols: 0 }, /num_symbols/],
+    [{ phoneme_id_map: { a: [256] } }, /phoneme_id_map/],
+    [{ phoneme_id_map: { a: 14 } }, /phoneme_id_map/],
+    [{ vowel_clusters: [["a"]] }, /vowel_clusters/],
+    [{ vowel_clusters: "a" }, /vowel_clusters/]
+])
+    assert.throws(() => store.parseVoiceConfig(config(bad), "c"), why, JSON.stringify(bad));
+store.parseVoiceConfig(config({ num_speakers: 2, default_speaker_id: 1, speaker_id_map: { a: 0, b: 1 },
+    phoneme_id_map: { a: [14], "aɪ": [161] }, vowel_clusters: [["a", "ɪ"]] }), "c");
+store.parseVoiceConfig(config({ num_speakers: 1, speaker_id_map: { x: 7 } }), "c");   // leftover map, unused
+
+assert.deepEqual(speakersOf({ num_speakers: 1, speaker_id_map: {} }, "k"), {});
+assert.deepEqual(speakersOf({ num_speakers: 2, speaker_id_map: { b: 1, a: 0 } }, "k"), { speakers: ["a", "b"], modelDefaultSpeaker: "a" });
+assert.equal(speakersOf({ num_speakers: 2, default_speaker_id: 1, speaker_id_map: { a: 0, b: 1 } }, "k").modelDefaultSpeaker, "b");
+assert.equal(speakersOf({ num_speakers: 2, default_speaker_id: 1, speaker_id_map: { a: 0, b: 1 } }, "k", "a").modelDefaultSpeaker, "b", "the catalog's choice stays separate");
+assert.throws(() => speakersOf({ num_speakers: 2, speaker_id_map: { a: 0, b: 1 } }, "k", "c"), /not one of its speakers/);
+assert.throws(() => speakersOf({ num_speakers: 2, speaker_id_map: { a: 0 } }, "k"), /does not name all 2/);
 
 // ---------- pin-voices against a fake piper-voices ----------
 const REV = "0123456789abcdef0123456789abcdef01234567";

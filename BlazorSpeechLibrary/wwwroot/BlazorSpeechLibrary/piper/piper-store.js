@@ -407,5 +407,22 @@ export function parseVoiceConfig(bytes, url) {
     const speakers = config.num_speakers;
     if (speakers !== undefined && !(Number.isInteger(speakers) && speakers >= 1 && speakers <= 10000))
         throw bad("num_speakers must be a whole number from 1 to 10000");
+    const isSpeaker = id => Number.isInteger(id) && id >= 0 && id < (speakers ?? 1);
+    if (config.default_speaker_id != null && !isSpeaker(config.default_speaker_id))
+        throw bad("default_speaker_id must be one of the voice's speakers");
+    const isMap = value => typeof value === "object" && value !== null && !Array.isArray(value);
+    // Single-speaker configs may carry a leftover map; it is not used.
+    if ((speakers ?? 1) > 1 && config.speaker_id_map != null &&
+        !(isMap(config.speaker_id_map) && Object.values(config.speaker_id_map).every(isSpeaker)))
+        throw bad("speaker_id_map must map names to the voice's speakers");
+    const symbols = config.num_symbols ?? 256;
+    if (!(Number.isInteger(symbols) && symbols >= 1 && symbols <= 10000))
+        throw bad("num_symbols must be a whole number from 1 to 10000");
+    if (config.phoneme_id_map != null && !(isMap(config.phoneme_id_map) && Object.values(config.phoneme_id_map)
+        .every(ids => Array.isArray(ids) && ids.every(id => Number.isInteger(id) && id >= 0 && id < symbols))))
+        throw bad("phoneme_id_map must map phonemes to lists of ids below num_symbols");
+    if (config.vowel_clusters != null && !(Array.isArray(config.vowel_clusters) && config.vowel_clusters.length <= 100 &&
+        config.vowel_clusters.every(c => Array.isArray(c) && c.length >= 2 && c.length <= 8 && c.every(p => typeof p === "string" && p))))
+        throw bad("vowel_clusters must be a short list of phoneme lists");
     return config;
 }

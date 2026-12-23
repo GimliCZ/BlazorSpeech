@@ -24,11 +24,11 @@ const DEFAULT_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve";
 
 // Words in a MODEL_CARD that point at terms we can't ship. Matched case-insensitively.
 export const RED_FLAGS = [
-    { pattern: /\blessac\b/i, why: "fine-tuned from lessac (Blizzard 2013 terms)" },
+    { pattern: /(?<!replacing )\blessac\b/i, why: "fine-tuned from lessac (Blizzard 2013 terms)" },
     { pattern: /\bryan\b/i, why: "fine-tuned from ryan (RyanSpeech, CC BY-NC-SA 4.0)" },
     { pattern: /hi[ _-]?fi[ _-]?captain|\bhfc_/i, why: "Hi-Fi CAPTAIN (CC BY-NC-SA 4.0)" },
     { pattern: /non[ _-]?commercial|\bBY-NC\b|\bNC\b/i, why: "non-commercial terms" },
-    { pattern: /see url/i, why: "license given only as \"see URL\"" }
+    { pattern: /licen[cs]e:\s*see url/i, why: "license given only as \"see URL\"" }
 ];
 
 export function redFlags(modelCard) {

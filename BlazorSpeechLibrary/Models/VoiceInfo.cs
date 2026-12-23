@@ -16,6 +16,8 @@ public sealed record VoiceInfo
         IsLocalService = dto.IsLocalService;
         Engine = dto.Engine ?? "native";
         Id = dto.Id ?? $"{Engine}:{dto.VoiceUri}";
+        Speakers = dto.Speakers ?? [];
+        DefaultSpeaker = dto.DefaultSpeaker;
     }
 
     /// <summary>
@@ -33,6 +35,37 @@ public sealed record VoiceInfo
     public string VoiceUri { get; }
     public bool IsDefault { get; }
     public bool IsLocalService { get; }
+
+    /// <summary>
+    ///     Speakers of a multi-speaker Piper voice, to pass to <c>PiperOptions.Speaker</c>.
+    ///     Empty when the voice has only one speaker.
+    /// </summary>
+    public IReadOnlyList<string> Speakers { get; }
+
+    /// <summary>
+    ///     The speaker used when <c>PiperOptions.Speaker</c> is not set; null when the voice has only one.
+    /// </summary>
+    public string? DefaultSpeaker { get; }
+
+    /// <summary>Voices are equal when all their data is, the speakers included.</summary>
+    public bool Equals(VoiceInfo? other)
+    {
+        return other is not null
+               && Id == other.Id
+               && Engine == other.Engine
+               && Name == other.Name
+               && LanguageTag == other.LanguageTag
+               && VoiceUri == other.VoiceUri
+               && IsDefault == other.IsDefault
+               && IsLocalService == other.IsLocalService
+               && DefaultSpeaker == other.DefaultSpeaker
+               && Speakers.SequenceEqual(other.Speakers);
+    }
+
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Id, Name, LanguageTag);
+    }
 
     public override string ToString()
     {

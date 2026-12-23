@@ -1,7 +1,7 @@
 # BlazorSpeech example
 
 The one example app of this repository. It uses the library (with its built-in
-Piper engine and its catalog of [57 voices in 39 languages](../voices/VOICES.md))
+Piper engine and its catalog of [77 voices in 39 languages](../voices/VOICES.md))
 straight from the source, so it always shows the current code. Use it to try the voices and to test them in OBS,
 Chrome, Edge and Firefox on any OS.
 

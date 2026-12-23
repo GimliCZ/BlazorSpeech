@@ -26,7 +26,7 @@ provides simple JavaScript interop for working with browser `SpeechSynthesis` AP
 - Automatic detection of available speech voices
 - Voice loading that never hangs, even where the browser has no voices (OBS, Linux)
 - Built-in Piper engine (WebAssembly, runs in the browser): the same voice on every
-  OS and browser, OBS included; 57 voices in 39 languages, downloaded when first
+  OS and browser, OBS included; 77 voices in 39 languages, downloaded when first
   used and verified by SHA-256; the browser caches the last one used (no model
   files in the package)
 - Pluggable engines: browser/OS voices, Piper, or your own
@@ -190,7 +190,7 @@ missing or limited, such as an OBS browser source, and the voice sounds the
 same on every OS and browser.
 
 The engine and its voice list come with the `BlazorSpeech` package and need no
-setup. Every voice of the catalog, 57 voices in 39 languages under free
+setup. Every voice of the catalog, 77 voices in 39 languages under free
 licenses (public domain, CC0, CC BY, CC BY-SA, ...; see
 [voices/VOICES.md](voices/VOICES.md)), appears in `GetVoicesAsync()` with
 `Engine == "piper"` and an id like `"piper:cs_CZ-jirka-medium"`. Speak with it
@@ -293,6 +293,37 @@ spoken by the OS outside the browser and don't. OBS browser sources may play
 without user interaction; a normal browser tab needs one click on the page
 first (the browser's autoplay policy). Until then a Piper utterance fails after
 about 1.5 s with the error `not-allowed`, like the browser's own voices.
+
+#### Piper settings
+`SpeechOptions.Piper` holds the settings only Piper has. Other engines ignore
+them, and a value left out keeps the default the voice was published with:
+```cs
+var vctk = voices.First(v => v.Id == "piper:en_GB-vctk-medium");
+await Speech.SpeakAsync("Hello!", new SpeechOptions
+{
+    VoiceId = vctk.Id,
+    Piper = new PiperOptions
+    {
+        Speaker = vctk.Speakers[3],                      // one of 109 speakers
+        NoiseScale = 0.6f,
+        NoiseW = 0.6f,
+        SentenceSilence = TimeSpan.FromSeconds(0.4)
+    }
+});
+```
+| Setting | Piper's name | Range | What it does |
+| --- | --- | --- | --- |
+| `Speaker` | speaker id | a name from `VoiceInfo.Speakers`, or a number | who speaks in a multi-speaker voice (default `VoiceInfo.DefaultSpeaker`); all speakers share one model, so switching downloads nothing |
+| `LengthScale` | `length_scale` | 0.1 to 10 | length of each sound, higher is slower; `Rate` is applied on top |
+| `NoiseScale` | `noise_scale` | 0 to 2 | how much the sound varies; 0 is flat |
+| `NoiseW` | `noise_w` | 0 to 2 | how much the rhythm varies; 0 is even |
+| `SentenceSilence` | `sentence_silence` | 0 to 10 s | extra silence between sentences |
+| `NormalizeAudio` | `normalize_audio` | on/off | every sentence at full volume (default off) |
+
+From JavaScript: `speak({ text, voiceId, piper: { speaker, lengthScale,
+noiseScale, noiseW, sentenceSilence, normalizeAudio } })`, silence in seconds.
+A voice you add yourself lists its speakers with `addPiperVoice({ …, speakers:
+["anna", "petr"], defaultSpeaker: "petr" })`.
 
 #### Options mapping
 - `Rate` changes Piper's speaking tempo (pitch unchanged).

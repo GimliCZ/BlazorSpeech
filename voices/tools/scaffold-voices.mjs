@@ -92,6 +92,7 @@ function validate(data) {
             if (v.base && !Object.hasOwn(BASE_LICENSES, v.base))
                 fail(`${v.key}: unknown base "${v.base}": add its license to BASE_LICENSES in scaffold-voices.mjs`);
             checkPin(v, data.revision);
+            checkSpeakers(v);
             if (/["\\<>&]/.test(v.name))
                 fail(`${v.key}: "name" must not contain quotes, backslashes or markup characters`);
         } else if (v.status === "exclude") {
@@ -142,6 +143,17 @@ function checkPin(v, revision) {
     }
 }
 
+/** Speaker names come from the voice's config (pin-voices.mjs) and end up in generated JavaScript and app UIs. */
+function checkSpeakers(v) {
+    if (v.speakers === undefined && v.defaultSpeaker === undefined && v.modelDefaultSpeaker === undefined)
+        return;
+    if (!Array.isArray(v.speakers) || v.speakers.length < 2 || new Set(v.speakers).size !== v.speakers.length ||
+        v.speakers.some(s => typeof s !== "string" || !/^[\p{L}\p{N}_.\- ]{1,64}$/u.test(s)))
+        fail(`${v.key}: "speakers" must be a list of different plain names`);
+    if (!v.speakers.includes(v.defaultSpeaker ?? v.modelDefaultSpeaker))
+        fail(`${v.key}: "defaultSpeaker" must be one of its speakers`);
+}
+
 /* ---------- generated files ---------- */
 
 function voiceList(voices, revision) {
@@ -154,7 +166,9 @@ function voiceList(voices, revision) {
             license: licenseText(v),
             path: v.path,
             model: { sha256: v.model.sha256, size: v.model.size },
-            config: { sha256: v.config.sha256, size: v.config.size }
+            config: { sha256: v.config.sha256, size: v.config.size },
+            speakers: v.speakers,
+            defaultSpeaker: v.defaultSpeaker ?? v.modelDefaultSpeaker
         });
     });
     return `// Generated from voices/catalog.json by voices/tools/scaffold-voices.mjs: edit the catalog, not this file.
@@ -168,10 +182,10 @@ export const PIPER_VOICES_REVISION = ${JSON.stringify(revision)};
 
 export const PIPER_VOICES_BASE_URL = \`https://huggingface.co/rhasspy/piper-voices/resolve/\${PIPER_VOICES_REVISION}/\`;
 
-/** @type {ReadonlyArray<{key: string, name: string, lang: string, license: string, path: string, model: {sha256: string, size: number}, config: {sha256: string, size: number}}>} */
+/** @type {ReadonlyArray<{key: string, name: string, lang: string, license: string, path: string, model: {sha256: string, size: number}, config: {sha256: string, size: number}, speakers?: string[], defaultSpeaker?: string}>} */
 export const PIPER_VOICES = Object.freeze([
 ${lines.join(",\n")}
-].map(v => Object.freeze({ ...v, model: Object.freeze(v.model), config: Object.freeze(v.config) })));
+].map(v => Object.freeze({ ...v, model: Object.freeze(v.model), config: Object.freeze(v.config), ...(v.speakers && { speakers: Object.freeze(v.speakers) }) })));
 `;
 }
 
@@ -180,7 +194,7 @@ function voicesMd(voices, revision) {
     const mb = bytes => (bytes / 1048576).toFixed(0);
     const rows = voices.filter(v => v.status === "include").map(v => {
         const { tag, quality } = parts(v.key);
-        return `| ${cell(languageName(tag))} | ${cell(v.name)} | ${cell(v.gender ?? "")} | ${quality} | ${mb(v.model.size)} MB | ${cell(licenseText(v) + (v.note ? ` (note: ${v.note})` : ""))} | \`${v.key}\` |`;
+        return `| ${cell(languageName(tag))} | ${cell(v.name)} | ${cell(v.gender ?? "")} | ${quality} | ${v.speakers?.length ?? 1} | ${mb(v.model.size)} MB | ${cell(licenseText(v) + (v.note ? ` (note: ${v.note})` : ""))} | \`${v.key}\` |`;
     });
     const total = voices.filter(v => v.status === "include").reduce((sum, v) => sum + v.model.size, 0);
     const excluded = voices.filter(v => v.status === "exclude")
@@ -201,8 +215,8 @@ model on Hugging Face.
 
 ## Voices (${rows.length}, ${(total / 1073741824).toFixed(1)} GB if all are used)
 
-| Language | Voice | Gender | Quality | Download | License | Key |
-| --- | --- | --- | --- | --- | --- | --- |
+| Language | Voice | Gender | Quality | Speakers | Download | License | Key |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 ${rows.join("\n")}
 
 ## Not offered (${excluded.length})

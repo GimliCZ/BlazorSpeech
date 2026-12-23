@@ -102,6 +102,43 @@ if (PIPER_VOICES.length === 0) {
     q.dispose();
     await assert.rejects(pending, /disposed/);
 }
+
+// Speakers and Piper's own settings: listed in getVoices(), checked, and sent to the worker.
+{
+    const sent = [];
+    const node = { connect() {}, disconnect() {}, gain: {} };
+    globalThis.AudioContext = class {
+        state = "running"; currentTime = 0; destination = {};
+        createGain() { return node; }
+        resume() { return Promise.resolve(); }
+        close() { return Promise.resolve(); }
+    };
+    globalThis.Worker = class { postMessage(m) { sent.push(m); } terminate() {} };
+    const q = new PiperProvider();
+    const own = { lang: "en", modelUrl: "/m.onnx", configUrl: "/m.onnx.json" };
+    q.addVoice({ ...own, key: "two", name: "Two", speakers: ["anna", "petr"], defaultSpeaker: "petr" });
+    q.addVoice({ ...own, key: "old", name: "Old", speakerId: 3 });
+    assert.throws(() => q.addVoice({ ...own, key: "bad", name: "Bad", speakers: [1] }), /speakers must be/);
+    const listed = Object.fromEntries(q.getVoices().map(v => [v.voiceUri, v]));
+    assert.deepEqual(listed.two.speakers, ["anna", "petr"]);
+    assert.equal(listed.two.defaultSpeaker, "petr");
+    assert.equal(listed.old.speakers, undefined);
+    const synth = (voiceUri, piper) => {
+        q.speak({ text: "x", piper }, { voiceUri }, { onstart() {}, onend() {}, onerror(e) { throw e; } });
+        const { speaker, defaultSpeaker, lengthScale, noiseScale, noiseW, normalizeAudio } = sent.filter(m => m.type === "synth").at(-1);
+        return { speaker, defaultSpeaker, lengthScale, noiseScale, noiseW, normalizeAudio };
+    };
+    const defaults = { lengthScale: undefined, noiseScale: undefined, noiseW: undefined, normalizeAudio: false };
+    assert.deepEqual(synth("two"), { speaker: undefined, defaultSpeaker: "petr", ...defaults });
+    assert.deepEqual(synth("old"), { speaker: undefined, defaultSpeaker: 3, ...defaults }, "speakerId still works");
+    // null is what C# sends for a setting left out
+    assert.deepEqual(synth("two", { speaker: null, lengthScale: null, noiseScale: null, noiseW: null, normalizeAudio: false }), { speaker: undefined, defaultSpeaker: "petr", ...defaults });
+    assert.deepEqual(synth("two", { speaker: "anna", lengthScale: 99, noiseScale: 0, noiseW: -1, normalizeAudio: true }),
+        { speaker: "anna", defaultSpeaker: "petr", lengthScale: 10, noiseScale: 0, noiseW: 0, normalizeAudio: true }, "clamped");
+    q.speak({ text: "x", piper: { sentenceSilence: 0.5 } }, { voiceUri: "two" }, { onstart() {}, onend() {}, onerror() {} });
+    assert.equal(q._job.sentenceSilence, 0.5);
+    q.dispose();
+}
 p.dispose();
 
 console.log("ALL OK");

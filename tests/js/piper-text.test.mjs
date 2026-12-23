@@ -27,15 +27,22 @@ assert.deepEqual(splitSentences("He said \"Hi.\" Then left."), ["He said \"Hi.\"
 assert.deepEqual(splitSentences("line one\nline two"), ["line one", "line two"]);
 assert.deepEqual(splitSentences("   "), []);
 
-// first chunk is one sentence, the rest is merged up to the limit
-assert.deepEqual(splitText("A b. C d. E f."), ["A b.", "C d. E f."]);
+// German: capitalized months and nouns don't start a sentence after "17." or "z. B."
+for (const text of ["Am 17. Dezember 2026 ist es kalt.", "Obst, z. B. Äpfel.", "Nr. Fünf, bzw. Sechs."])
+    assert.deepEqual(splitSentences(text, "de"), [text], text);
+assert.deepEqual(splitSentences("Es war 2026. Dann kam er.", "de"), ["Es war 2026.", "Dann kam er."]);
 
-// long sentence: split at words, next sentence joined with a space (not glued)
+// every sentence on its own
+assert.deepEqual(splitText("A b. C d! E f"), ["A b.", "C d!", "E f"].map(text => ({ text, endsSentence: true })));
+assert.deepEqual(splitText("Mléko\nChléb…"), ["Mléko", "Chléb…"].map(text => ({ text, endsSentence: true })), "lines are sentences");
+assert.deepEqual(splitText(null), []);
+
+// long sentence: split at words, only the last piece ends it
 const words = Array.from({ length: 80 }, (_, i) => `slovo${i}`).join(" ");
 const long = `${words} end.`;
 const chunks = splitText(`${long} Next one.`);
-assert.ok(chunks.every(c => c.length <= MAX_CHUNK_CHARS), "chunk too long");
-assert.equal(chunks.join(" "), `${long} Next one.`);
-assert.ok(!chunks.some(c => c.includes("end.Next")), "sentences glued together");
+assert.ok(chunks.every(c => c.text.length <= MAX_CHUNK_CHARS), "chunk too long");
+assert.equal(chunks.map(c => c.text).join(" "), `${long} Next one.`);
+assert.deepEqual(chunks.map(c => c.endsSentence), [...Array(chunks.length - 2).fill(false), true, true]);
 
 console.log("ALL OK");

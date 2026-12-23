@@ -49,4 +49,10 @@ public sealed record SpeechOptions
     ///     Enables Queue texts
     /// </summary>
     public bool Queue { get; init; } = false;
+
+    /// <summary>
+    ///     Settings only the Piper engine has (speaker, noise and length scales, pauses).
+    ///     Ignored when another engine speaks. Null = the voice's own defaults.
+    /// </summary>
+    public PiperOptions? Piper { get; init; }
 }

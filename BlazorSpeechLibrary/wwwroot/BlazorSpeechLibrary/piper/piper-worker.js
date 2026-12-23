@@ -10,16 +10,20 @@
 //   { type: "configure", maxLoadedModels?, maxCachedVoices? }
 //   { type: "load", loadId, voice }            → { type: "loaded", loadId } | { type: "loadError", loadId, message }
 //   { type: "unload", modelId }                → { type: "unloaded", modelId }
-//   { type: "synth", jobId, voice, text, lengthFactor, speakerId }
-//                                              → { type: "chunk", jobId, samples, sampleRate }* then
+//   { type: "synth", jobId, voice, text, lengthFactor, speaker?, defaultSpeaker?, lengthScale?, noiseScale?, noiseW?, normalizeAudio? }
+//                                              → { type: "chunk", jobId, samples, sampleRate, endsSentence }* then
 //                                                { type: "done", jobId } | { type: "error", jobId, message }
 //   { type: "cancel", jobId }
 // voice = { key, modelId, model: { url, sha256?, size? }, config: { url, sha256?, size? } }
 //         (absolute URLs; modelId identifies the model files)
-// The worker also posts { type: "unloaded", modelId } when it evicts a model.
+// speaker and defaultSpeaker (used when speaker is missing or unknown) are an id or a
+// name from the config's speaker_id_map; the other settings
+// default to the config's. The worker also posts { type: "unloaded", modelId }
+// when it evicts a model.
 
 import * as ort from "./vendor/ort/ort.wasm.bundle.min.mjs";
 import createPiperPhonemize from "./vendor/phonemize/piper_phonemize.mjs";
+import { hasSound, idAdapter, parsePhonemizerOutput } from "./piper-phonemes.js";
 import { splitText } from "./piper-text.js";
 import { clearCache, DEFAULT_MAX_CACHED_VOICES, loadFile, parseVoiceConfig, retainRecentVoices } from "./piper-store.js";
 
@@ -37,6 +41,9 @@ ort.env.wasm.numThreads = self.crossOriginIsolated
     ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1))
     : 1;
 ort.env.wasm.proxy = false;
+
+/** Slowest speech; more would need gigabytes of memory for one sentence. */
+const MAX_LENGTH_SCALE = 10;
 
 const CANCELLED = Symbol("cancelled");
 const utf8 = new TextEncoder();
@@ -304,7 +311,10 @@ async function phonemize(chunks, espeakVoice) {
     const instance = await Promise.race([
         createPiperPhonemize({
             print: line => lines.push(line),
-            printErr: line => errors.push(line),
+            printErr: line => {
+                lines.push(line);
+                errors.push(line);
+            },
             locateFile: file => vendorUrl(`phonemize/${file}`),
             getPreloadedPackage: () => data,
             instantiateWasm(imports, receiveInstance) {
@@ -323,17 +333,7 @@ async function phonemize(chunks, espeakVoice) {
         "--espeak_data", "/espeak-ng-data"
     ]);
 
-    const results = [];
-    for (const line of lines) {
-        try {
-            const parsed = JSON.parse(line);
-            if (Array.isArray(parsed?.phoneme_ids))
-                results.push(parsed.phoneme_ids);
-        } catch {
-            // not a result line
-        }
-    }
-
+    const results = parsePhonemizerOutput(lines);
     if (results.length !== chunks.length)
         throw new Error(`Phonemizer returned ${results.length} results for ${chunks.length} chunks` +
             (errors.length ? `: ${errors.join(" ")}` : ""));
@@ -360,7 +360,32 @@ function* phonemizeBatches(chunks) {
 
 /* ---------- synthesis ---------- */
 
-async function synth({ jobId, voice, text, lengthFactor, speakerId }, job, entry) {
+/** The id of a speaker given by name or number; the fallback when none is given or it doesn't exist. */
+function resolveSpeaker(config, speaker, fallback) {
+    if (speaker === undefined || speaker === null || speaker === "")
+        return fallback;
+    const map = config.speaker_id_map ?? {};
+    if (typeof speaker === "string" && Object.hasOwn(map, speaker))
+        return map[speaker];
+    const id = typeof speaker === "string" && /^\d+$/.test(speaker) ? Number(speaker) : speaker;
+    if (Number.isInteger(id) && id >= 0 && id < (config.num_speakers ?? 1))
+        return id;
+    console.warn(`CLEAN SPEECH: this Piper voice has no speaker '${speaker}'; using its default speaker.`);
+    return fallback;
+}
+
+/** Scale to full volume, like Piper's normalize_audio. */
+function normalize(samples) {
+    let peak = 0;
+    for (const s of samples)
+        peak = Math.max(peak, Math.abs(s));
+    if (peak < 1e-8)
+        return;
+    for (let i = 0; i < samples.length; i++)
+        samples[i] /= peak;
+}
+
+async function synth({ jobId, voice, text, lengthFactor, speaker, defaultSpeaker, lengthScale, noiseScale, noiseW, normalizeAudio }, job, entry) {
     try {
         if (job.cancelled)
             return;
@@ -371,27 +396,33 @@ async function synth({ jobId, voice, text, lengthFactor, speakerId }, job, entry
 
         const { session, config } = model;
         markUsed(voice);
-        const chunks = splitText(text);
+        const espeakVoice = config.espeak?.voice ?? "en-us";
+        const chunks = splitText(text, espeakVoice);
         const inference = config.inference ?? {};
         const factor = Number.isFinite(lengthFactor) && lengthFactor > 0 ? lengthFactor : 1;
         const scales = new Float32Array([
-            inference.noise_scale ?? 0.667,
-            (inference.length_scale ?? 1) * factor,
-            inference.noise_w ?? 0.8
+            noiseScale ?? inference.noise_scale ?? 0.667,
+            Math.min(MAX_LENGTH_SCALE, (lengthScale ?? inference.length_scale ?? 1) * factor),
+            noiseW ?? inference.noise_w ?? 0.8
         ]);
         const sampleRate = config.audio?.sample_rate ?? 22050;
-        const multiSpeaker = session.inputNames.includes("sid");
-        const espeakVoice = config.espeak?.voice ?? "en-us";
+        const speakerId = session.inputNames.includes("sid")
+            ? resolveSpeaker(config, speaker, resolveSpeaker(config, defaultSpeaker, config.default_speaker_id ?? 0))
+            : undefined;
+        const adapt = idAdapter(config);
 
-        for (const batch of phonemizeBatches(chunks)) {
+        let next = 0;   // index into chunks
+        for (const batch of phonemizeBatches(chunks.map(c => c.text))) {
             const ids = await Promise.race([phonemize(batch, espeakVoice), job.signal]);
             if (ids === CANCELLED || job.cancelled)
                 return;
 
-            for (const phonemeIds of ids) {
+            for (const rawIds of ids) {
                 if (job.cancelled)
                     return;
-                if (phonemeIds.length === 0)
+                const { endsSentence } = chunks[next++];
+                const phonemeIds = adapt(rawIds);
+                if (!hasSound(phonemeIds))
                     continue;
 
                 const feeds = {
@@ -399,17 +430,19 @@ async function synth({ jobId, voice, text, lengthFactor, speakerId }, job, entry
                     input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(phonemeIds.length)), [1]),
                     scales: new ort.Tensor("float32", scales, [3])
                 };
-                if (multiSpeaker)
-                    feeds.sid = new ort.Tensor("int64", BigInt64Array.of(BigInt(speakerId ?? 0)), [1]);
+                if (speakerId !== undefined)
+                    feeds.sid = new ort.Tensor("int64", BigInt64Array.of(BigInt(speakerId)), [1]);
 
                 const results = await session.run(feeds);
                 const output = results.output ?? results[session.outputNames[0]];
                 // Copy into an own buffer so it can be transferred without touching WASM memory.
                 const samples = Float32Array.from(output.data);
+                if (normalizeAudio)
+                    normalize(samples);
 
                 if (job.cancelled)
                     return;
-                post({ type: "chunk", jobId, samples, sampleRate }, [samples.buffer]);
+                post({ type: "chunk", jobId, samples, sampleRate, endsSentence }, [samples.buffer]);
             }
         }
 

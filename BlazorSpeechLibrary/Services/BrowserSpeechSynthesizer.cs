@@ -84,6 +84,17 @@ public sealed class BrowserSpeechSynthesizer : ISpeechSynthesizer
             volume = Math.Clamp(options.Volume, 0.0f, 1.0f),
             lang = options.Language,
             queue =  options.Queue,
+            piper = options.Piper is { } piper
+                ? new
+                {
+                    speaker = piper.Speaker,
+                    lengthScale = piper.LengthScale,
+                    noiseScale = piper.NoiseScale,
+                    noiseW = piper.NoiseW,
+                    sentenceSilence = piper.SentenceSilence?.TotalSeconds,
+                    normalizeAudio = piper.NormalizeAudio
+                }
+                : null,
         });
     }
 

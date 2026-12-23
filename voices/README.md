@@ -52,14 +52,17 @@ inherits the terms of the model it was fine-tuned from, so voices built on
 lessac (Blizzard 2013 terms), ryan (CC BY-NC-SA) or Hi-Fi CAPTAIN (CC BY-NC-SA)
 are left out, as are voices whose MODEL_CARD gives no license ("see URL").
 `"note"` marks what a MODEL_CARD leaves open (no base model named, synthetic
-data). `path`, `model` and `config` are written by `pin-voices.mjs`.
+data). `path`, `model`, `config`,
+`speakers` and `modelDefaultSpeaker` are written by `pin-voices.mjs`.
 
 ### Adding a voice
 
 1. Read the voice's `MODEL_CARD` in piper-voices and check the license of the
    dataset and of the base model it was fine-tuned from.
 2. Add it to `catalog.json` (`key`, `name`, `license`, optional `gender`,
-   `base`, `note`).
+   `base`, `note`; `defaultSpeaker` to choose who speaks by default in a
+   multi-speaker voice). Speaker names are read from the voice's config when it
+   is pinned.
 3. `node voices/tools/check-catalog.mjs --only <key>` (needs huggingface.co):
    the voice still exists, its MODEL_CARD mentions no lessac, ryan,
    Hi-Fi CAPTAIN, non-commercial terms or "see URL", it uses espeak phonemes

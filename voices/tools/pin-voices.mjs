@@ -1,5 +1,6 @@
 // pin-voices.mjs – records, for every included voice of voices/catalog.json,
-// the path, size and SHA-256 of its model and config at the catalog's revision.
+// the path, size and SHA-256 of its model and config at the catalog's revision,
+// and the speaker names of multi-speaker models.
 //
 // Browsers download a voice from the pinned piper-voices revision on Hugging
 // Face only when it is used, and use the bytes only when they match the
@@ -75,6 +76,23 @@ async function lfsInfo(url) {
     return { sha256: /^[0-9a-f]{64}$/.test(etag ?? "") ? etag : undefined, size: Number.isFinite(size) ? size : undefined };
 }
 
+/**
+ * Speaker names of a multi-speaker voice in id order, and the model's own default one.
+ * `wanted` is the catalog's choice (defaultSpeaker), only checked here.
+ */
+export function speakersOf(config, key, wanted) {
+    const count = config.num_speakers ?? 1;
+    if (count <= 1)
+        return {};
+    const names = Object.entries(config.speaker_id_map ?? {}).sort((a, b) => a[1] - b[1]);
+    if (names.length !== count || names.some(([, id], i) => id !== i))
+        throw new Error(`${key}: speaker_id_map does not name all ${count} speakers`);
+    const speakers = names.map(([name]) => name);
+    if (wanted !== undefined && !speakers.includes(wanted))
+        throw new Error(`${key}: "defaultSpeaker" ${JSON.stringify(wanted)} is not one of its speakers`);
+    return { speakers, modelDefaultSpeaker: speakers[config.default_speaker_id ?? 0] };
+}
+
 /** JSON on one line with ", " and ": " separators. */
 function inline(value) {
     if (Array.isArray(value))
@@ -139,6 +157,7 @@ async function main() {
         const url = p => `${base}/${p.split("/").map(encodeURIComponent).join("/")}`;
 
         const record = {};
+        let speakers;
         for (const [kind, filePath, meta] of [["config", configPath, configMeta], ["model", modelPath, modelMeta]]) {
             const data = await download(url(filePath));
             if (data.length !== meta.size_bytes)
@@ -157,7 +176,8 @@ async function main() {
                     fail(`${filePath}: ONNX audit failed: ${audit.problems.join("; ")}`);
             } else {
                 try {
-                    parseVoiceConfig(new Uint8Array(data.buffer, data.byteOffset, data.length), filePath);
+                    speakers = speakersOf(parseVoiceConfig(new Uint8Array(data.buffer, data.byteOffset, data.length), filePath),
+                        voice.key, voice.defaultSpeaker);
                 } catch (err) {
                     fail(err.message);
                 }
@@ -168,6 +188,9 @@ async function main() {
         voice.pinned = revision;
         voice.model = record.model;
         voice.config = record.config;
+        delete voice.speakers;
+        delete voice.modelDefaultSpeaker;
+        Object.assign(voice, speakers);
         console.log(`pin-voices: [${index + 1}/${targets.length}] ${voice.key} ${record.model.sha256.slice(0, 12)}… ${(record.model.size / 1048576).toFixed(1)} MB`);
     }
 

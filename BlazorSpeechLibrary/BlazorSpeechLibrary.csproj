@@ -13,7 +13,7 @@
         <PackageProjectUrl>https://github.com/GimliCZ/BlazorSpeech/</PackageProjectUrl>
         <License>https://github.com/GimliCZ/BlazorSpeech/blob/master/LICENSE</License>
         <RepositoryUrl>https://github.com/GimliCZ/BlazorSpeech/</RepositoryUrl>
-        <Description>Text to speech for Blazor: the browser's own voices plus a built-in Piper engine (espeak-ng and ONNX Runtime Web compiled to WASM) that runs entirely in the browser, with 57 voices in 39 languages. No model ships in the package: a voice is downloaded from a pinned revision of rhasspy/piper-voices when first used, verified by SHA-256 and cached by the browser.</Description>
+        <Description>Text to speech for Blazor: the browser's own voices plus a built-in Piper engine (espeak-ng and ONNX Runtime Web compiled to WASM) that runs entirely in the browser, with 77 voices in 39 languages. No model ships in the package: a voice is downloaded from a pinned revision of rhasspy/piper-voices when first used, verified by SHA-256 and cached by the browser.</Description>
         <Copyright>Copyright (c) Gimli_CZ 2026</Copyright>
         <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
         <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>

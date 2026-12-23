@@ -21,7 +21,7 @@
 //                                                  waits at most VOICE_INIT_TIMEOUT_MS.
 //   getVoices(): ProviderVoice[]                 – voices currently available (synchronous)
 //   speak(item, voice, handlers): void           – start speaking one item
-//        item:     { text, lang?, rate?, pitch?, volume? }
+//        item:     { text, lang?, rate?, pitch?, volume?, piper?: settings only Piper uses }
 //        voice:    resolved voice object or null (engine default)
 //        handlers: { onstart(), onend(), onerror(err) } – exactly one of onend/onerror must follow
 //   cancel(): void                               – stop current item immediately (no handler calls needed)
@@ -29,7 +29,7 @@
 //   dispose(): void                              – called when the provider is replaced or unregistered
 //   onvoiceschanged: (() => void) | null         – assigned by the controller; call it when the voice list changes
 //
-// ProviderVoice: { name, lang, voiceUri, isDefault, isLocalService }
+// ProviderVoice: { name, lang, voiceUri, isDefault, isLocalService, speakers?, defaultSpeaker? }
 // The controller adds { id: `${engine}:${voiceUri}`, engine }.
 
 /** How long speak()/getVoices() wait for a provider to report voices. */
@@ -394,7 +394,9 @@ class SpeechController {
             lang: v.lang,
             voiceUri: v.voiceUri,
             isDefault: !!v.isDefault,
-            isLocalService: !!v.isLocalService
+            isLocalService: !!v.isLocalService,
+            speakers: v.speakers,
+            defaultSpeaker: v.defaultSpeaker
         }));
     }
 
@@ -506,6 +508,7 @@ class SpeechController {
      * @param {string} [opts.voice]   - voice name (legacy)
      * @param {string} [opts.voiceId] - voice id from getVoices() (preferred)
      * @param {boolean} [opts.queue=false]
+     * @param {Object} [opts.piper]   - settings only the Piper engine uses; see piper-provider.js
      */
     async speak(opts) {
         this._throwIfDisposed();
@@ -529,6 +532,7 @@ class SpeechController {
             rate: opts.rate,
             pitch: opts.pitch,
             volume: opts.volume,
+            piper: opts.piper ?? undefined,
             voice: opts.voice || undefined,
             voiceId: opts.voiceId || undefined
         });
