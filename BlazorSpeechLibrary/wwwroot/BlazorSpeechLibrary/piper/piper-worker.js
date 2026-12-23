@@ -7,7 +7,7 @@
 // Hugging Face) and are verified by SHA-256 before use; see piper-store.js.
 //
 // Protocol (main → worker):
-//   { type: "configure", maxLoadedModels }
+//   { type: "configure", maxLoadedModels?, maxCachedVoices? }
 //   { type: "load", loadId, voice }            → { type: "loaded", loadId } | { type: "loadError", loadId, message }
 //   { type: "unload", modelId }                → { type: "unloaded", modelId }
 //   { type: "synth", jobId, voice, text, lengthFactor, speakerId }
@@ -21,7 +21,7 @@
 import * as ort from "./vendor/ort/ort.wasm.bundle.min.mjs";
 import createPiperPhonemize from "./vendor/phonemize/piper_phonemize.mjs";
 import { splitText } from "./piper-text.js";
-import { loadFile, parseVoiceConfig } from "./piper-store.js";
+import { clearCache, DEFAULT_MAX_CACHED_VOICES, loadFile, parseVoiceConfig, retainRecentVoices } from "./piper-store.js";
 
 const vendorUrl = path => new URL(`./vendor/${path}`, import.meta.url).href;
 
@@ -42,6 +42,10 @@ const CANCELLED = Symbol("cancelled");
 const utf8 = new TextEncoder();
 
 let maxLoadedModels = 2;
+/** Voices kept in the browser's cache; 0 = don't use the cache. */
+let maxCachedVoices = DEFAULT_MAX_CACHED_VOICES;
+/** SHA-256 → count of loads in progress; their cached files are not evicted meanwhile. */
+const loadingHashes = new Map();
 
 /**
  * modelId → { promise, refs, retired, disposed }, least recently used first.
@@ -64,6 +68,8 @@ self.onmessage = ({ data: msg }) => {
                 maxLoadedModels = msg.maxLoadedModels;
                 evict();
             }
+            if (Number.isInteger(msg.maxCachedVoices) && msg.maxCachedVoices >= 0)
+                maxCachedVoices = msg.maxCachedVoices;
             break;
         case "load": {
             const entry = getModel(msg.voice);
@@ -167,12 +173,37 @@ function disposeIfUnused(entry) {
 
 async function loadModel({ key, model, config }) {
     // Hash-verified (and cached) when the voice carries SHA-256 values; see piper-store.js.
+    const cache = maxCachedVoices > 0 ? undefined : null;   // undefined = the browser's Cache API
+    const hashes = [model.sha256, config.sha256].filter(Boolean);
+    for (const h of hashes)
+        loadingHashes.set(h, (loadingHashes.get(h) ?? 0) + 1);
+    try {
+        return await loadVerified({ key, model, config }, cache);
+    } finally {
+        for (const h of hashes) {
+            const n = loadingHashes.get(h) - 1;
+            if (n > 0)
+                loadingHashes.set(h, n);
+            else
+                loadingHashes.delete(h);
+        }
+    }
+}
+
+async function loadVerified({ key, model, config }, cache) {
     const [configBytes, modelBytes] = await Promise.all([
-        loadFile(config, { kind: "config" }),
-        loadFile(model, { kind: "model" })
+        loadFile(config, { kind: "config", caches: cache }),
+        loadFile(model, { kind: "model", caches: cache })
     ]).catch(err => {
         throw new Error(`Voice '${key}': ${describe(err)}`);
     });
+    if (model.sha256 && config.sha256) {
+        // Keep only the most recently used voices cached (default: this one).
+        const retain = maxCachedVoices > 0
+            ? retainRecentVoices({ model: model.sha256, config: config.sha256 }, maxCachedVoices, undefined, loadingHashes)
+            : clearCache();
+        retain.catch(err => console.warn("CLEAN SPEECH: Piper cache cleanup failed:", err?.message ?? err));
+    }
     const parsed = parseVoiceConfig(configBytes, config.url);
     const session = await ort.InferenceSession.create(modelBytes, {
         executionProviders: ["wasm"],

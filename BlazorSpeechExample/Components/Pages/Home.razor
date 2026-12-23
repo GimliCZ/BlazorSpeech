@@ -49,7 +49,7 @@
             }
             else
             {
-                <select @bind="selectedVoiceId">
+                <select @bind="selectedVoiceId" @bind:after="OnVoiceSelectedAsync">
                     <option value="">Automatic: chosen by the language below</option>
 
                     @foreach (var group in voices
@@ -152,9 +152,9 @@
         <ul>
             <li>✅ A voice picked in the list always speaks.</li>
             <li>✅ Automatic: the language picks the voice. Built-in Piper voices first, then the browser's cloud voices, then its local ones; if one fails before it is heard, the next one in the same language takes over.</li>
-            <li>✅ Piper runs in the browser and sounds the same on every OS and in OBS. Each voice is downloaded once (verified by SHA-256, then cached), so later runs work offline.</li>
+            <li>✅ Piper runs in the browser and sounds the same on every OS and in OBS. A voice is downloaded when it is first used (verified by SHA-256); the browser caches only the last one used, so it works offline next time.</li>
             <li>✅ Every voice stays in the list; the browser's cloud voices need internet.</li>
-            <li>✅ The first sentence of a Piper voice waits for its model (~60 MB) unless it was preloaded; this page preloads the voice for the chosen language.</li>
+            <li>✅ The first sentence of a Piper voice waits for its model (~60 MB) unless it was preloaded; this page loads a Piper voice as soon as you pick it, or the language's voice when you pick a sample.</li>
         </ul>
     </div>
 </div>
@@ -198,8 +198,15 @@
         isSpeaking = await Speech.IsSpeakingOrPendingSpeechAsync();
         StateHasChanged();
         _ = WatchLateVoicesAsync(lifetime.Token);
-        // A Piper model (~60 MB) loads on first use; loading it now makes the first sentence start at once.
-        _ = PreloadForLanguageAsync(language);
+        // Nothing is preloaded at startup: a Piper voice is downloaded (~60 MB) only once the
+        // user picks it or a language, and the browser keeps just the last one in its cache.
+    }
+
+    /// <summary>A Piper voice picked in the list is downloaded and loaded right away, so its first sentence doesn't wait.</summary>
+    private async Task OnVoiceSelectedAsync()
+    {
+        if (selectedVoiceId.StartsWith("piper:", StringComparison.Ordinal) && !preloaded.Contains(selectedVoiceId))
+            await PreloadAsync();
     }
 
     private static string Describe(VoiceInfo voice)

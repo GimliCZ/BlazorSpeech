@@ -12,6 +12,8 @@
 //  - Cache: only files whose hash was verified are stored, under a key derived
 //    from the hash. Every read hashes the bytes again; a mismatch deletes the
 //    entry and downloads the file again.
+//  - Size: only the most recently used voices stay cached (default 1, see
+//    retainRecentVoices); files of other voices are deleted.
 //  - Files without a known hash (custom voices from the app's own origin) are
 //    neither cached here nor verified; addVoice() allows them only same-origin.
 
@@ -68,6 +70,51 @@ export async function loadFile(file, options = {}) {
     return bytes;
 }
 
+/** Default number of voices kept in the cache (a medium voice is about 60 MB). */
+export const DEFAULT_MAX_CACHED_VOICES = 1;
+const INDEX_KEY = "https://blazorspeech.invalid/piper/index.json";
+
+/**
+ * Record that a voice (its model and config hashes) was just used, and delete
+ * cached files of all but the maxVoices most recently used voices, so the
+ * cache never grows past that many voices. Order is kept in a small index in
+ * the same cache; files not listed there (older versions, other tabs' leftovers)
+ * are deleted too. Resolves to the number of deleted files.
+ * @param {{model: string, config: string}} voice - SHA-256 hex of both files
+ * @param {number} maxVoices - at least 1
+ * @param {{has(hash: string): boolean}} [protect] - hashes not to delete (files another load is
+ *   writing right now); checked at deletion time
+ */
+export async function retainRecentVoices(voice, maxVoices, cachesArg, protect = new Set()) {
+    const cache = await openCache(cachesArg);
+    if (!cache)
+        return 0;
+    let index = [];
+    try {
+        const parsed = await (await cache.match(INDEX_KEY))?.json();
+        if (Array.isArray(parsed))
+            index = parsed.filter(v => v && HEX64.test(v.model) && HEX64.test(v.config));
+    } catch {
+        // missing or broken index: start a new one
+    }
+    index = [voice, ...index.filter(v => v.model !== voice.model || v.config !== voice.config)].slice(0, maxVoices);
+    try {
+        await cache.put(INDEX_KEY, new Response(JSON.stringify(index), { headers: { "Content-Type": "application/json" } }));
+    } catch {
+        // quota: eviction below still frees space
+    }
+    const keep = new Set(index.flatMap(v => [v.model, v.config]));
+    let deleted = 0;
+    for (const request of await cache.keys()) {
+        if (!request.url.startsWith(CACHE_KEY_PREFIX))
+            continue;
+        const hash = request.url.slice(CACHE_KEY_PREFIX.length);
+        if (!keep.has(hash) && !protect.has(hash) && await cache.delete(request))
+            deleted++;
+    }
+    return deleted;
+}
+
 /** Delete every cached voice file. Resolves to true when a cache existed. */
 export async function clearCache(cachesArg) {
     const storage = cachesArg === undefined ? globalThis.caches : cachesArg;
@@ -92,7 +139,9 @@ export async function pruneCache(keep, cachesArg) {
     const wanted = new Set([...keep].map(h => h.toLowerCase()));
     let deleted = 0;
     for (const request of await cache.keys()) {
-        const hash = request.url.startsWith(CACHE_KEY_PREFIX) ? request.url.slice(CACHE_KEY_PREFIX.length) : "";
+        if (!request.url.startsWith(CACHE_KEY_PREFIX))
+            continue;
+        const hash = request.url.slice(CACHE_KEY_PREFIX.length);
         if (!wanted.has(hash) && await cache.delete(request))
             deleted++;
     }

@@ -200,7 +200,10 @@ No model ships with the package. When a voice is first used (or preloaded),
 the browser downloads its model (a medium voice is about 60 MB) from the
 [piper-voices](https://huggingface.co/rhasspy/piper-voices) repository on
 Hugging Face and keeps it in the browser's cache, so later runs, also in OBS,
-load it from the cache and work offline. See [Security](#security-of-downloaded-voices).
+load it from the cache and work offline. The cache holds only the most recently
+used voice, so it never grows past one model; switching to another voice
+deletes the previous one. An app that alternates voices can keep more:
+`configurePiper({ maxCachedVoices: 2 })` (0 turns the cache off). See [Security](#security-of-downloaded-voices).
 To load a voice in advance, use `IPiperVoices`, which `AddBlazorSpeech()` registers:
 ```razor
 @inject BlazorSpeech.Interfaces.IPiperVoices PiperVoices
@@ -222,7 +225,9 @@ A voice file is trusted only by its content, never by where it came from:
   mismatch fails the voice; the bytes are not used and not cached.
 - The cache (Cache API, `blazorspeech-piper-v1`) holds only verified files,
   keyed by their hash, and every read hashes the file again: a changed or
-  damaged entry is deleted and downloaded again.
+  damaged entry is deleted and downloaded again. After each load, files of
+  all but the `maxCachedVoices` most recently used voices (default 1) are
+  deleted.
 - Requests to Hugging Face carry no cookies and no referrer, and a download
   that stalls for 30 s fails (the next voice takes over). Hugging Face still
   sees the user's IP address, browser (User-Agent), the app's origin (the

@@ -31,6 +31,12 @@ assert.throws(() => p.addVoice(voice("en_US-x-medium", "X", "en-US")), /need mod
 assert.throws(() => p.addVoice({ ...voice("en_US-x-medium", "X", "en-US"), modelUrl: "data:,x", modelSha256: hex, configSha256: hex }), /http\(s\)/);
 p.addVoice({ ...voice("en_US-x-medium", "X", "en-US"), modelSha256: hex.toUpperCase(), configSha256: hex });
 assert.equal(p._voices.get("en_US-x-medium").model.sha256, hex, "hash normalized to lower case");
+assert.equal(p._options.maxCachedVoices, 1, "one cached voice by default");
+p.configure({ maxCachedVoices: 3 });
+assert.equal(p._options.maxCachedVoices, 3);
+p.configure({ maxCachedVoices: 0 });
+assert.throws(() => p.configure({ maxCachedVoices: -1 }), /maxCachedVoices/);
+assert.throws(() => p.configure({ maxCachedVoices: 1.5 }), /maxCachedVoices/);
 p.addVoice({ key: "own", name: "Own", lang: "en", modelUrl: "/v/own.onnx", configUrl: "/v/own.onnx.json" });
 assert.equal(p._voices.get("own").model.url, "https://app.example/v/own.onnx", "same origin without hashes is fine");
 p.addVoice({ key: "blob", name: "Blob", lang: "en", modelUrl: "blob:https://app.example/1", configUrl: "blob:https://app.example/2" });

@@ -35,7 +35,7 @@
 
 import { registerProvider } from "../cleanspeech.min.js";
 import { PIPER_VOICES, PIPER_VOICES_BASE_URL } from "./piper-voices.js";
-import { clearCache, pruneCache } from "./piper-store.js";
+import { clearCache, DEFAULT_MAX_CACHED_VOICES, pruneCache } from "./piper-store.js";
 
 const ENGINE_ID = "piper";
 const INSTANCE_KEY = Symbol.for("BlazorSpeech.piper");
@@ -66,6 +66,7 @@ export class PiperProvider {
 
         this._options = {
             maxLoadedModels: 2,
+            maxCachedVoices: DEFAULT_MAX_CACHED_VOICES,
             allowCrossOrigin: false,
             voiceBaseUrl: PIPER_VOICES_BASE_URL
         };
@@ -93,6 +94,9 @@ export class PiperProvider {
      * (the catalog's voices are added when Blazor starts).
      * @param {object} [options]
      * @param {number} [options.maxLoadedModels] - applies now: extra idle models are unloaded
+     * @param {number} [options.maxCachedVoices] - downloaded voices kept in the browser's cache
+     *   (default 1, the most recently used; a medium voice is about 60 MB). Applies from the
+     *   next voice that loads; 0 turns the cache off and empties it then.
      * @param {boolean} [options.allowCrossOrigin] - applies to voices added afterwards
      * @param {string} [options.voiceBaseUrl] - where catalog voices are downloaded from: a
      *   mirror of piper-voices at the catalog's revision (same folder layout), e.g. "/piper-voices/"
@@ -100,12 +104,18 @@ export class PiperProvider {
      */
     configure(options = {}) {
         this._throwIfDisposed();
-        const { maxLoadedModels, allowCrossOrigin, voiceBaseUrl } = options ?? {};
+        const { maxLoadedModels, maxCachedVoices, allowCrossOrigin, voiceBaseUrl } = options ?? {};
         if (maxLoadedModels !== undefined) {
             if (!Number.isInteger(maxLoadedModels) || maxLoadedModels < 1)
                 throw new Error("maxLoadedModels must be a whole number of at least 1");
             this._options.maxLoadedModels = maxLoadedModels;
             this._worker?.postMessage({ type: "configure", maxLoadedModels });
+        }
+        if (maxCachedVoices !== undefined) {
+            if (!Number.isInteger(maxCachedVoices) || maxCachedVoices < 0)
+                throw new Error("maxCachedVoices must be a whole number of at least 0");
+            this._options.maxCachedVoices = maxCachedVoices;
+            this._worker?.postMessage({ type: "configure", maxCachedVoices });
         }
         if (allowCrossOrigin !== undefined)
             this._options.allowCrossOrigin = !!allowCrossOrigin;
@@ -481,7 +491,11 @@ export class PiperProvider {
             const worker = new Worker(new URL("./piper-worker.js", import.meta.url), { type: "module" });
             worker.onmessage = ev => this._onWorkerMessage(ev.data);
             worker.onerror = ev => this._onWorkerCrash(ev);
-            worker.postMessage({ type: "configure", maxLoadedModels: this._options.maxLoadedModels });
+            worker.postMessage({
+                type: "configure",
+                maxLoadedModels: this._options.maxLoadedModels,
+                maxCachedVoices: this._options.maxCachedVoices
+            });
             this._worker = worker;
         }
         this._worker.postMessage(message);
@@ -662,7 +676,7 @@ export function preloadPiperVoice(key) {
 
 /**
  * Configure the engine. Can be called at any time; see PiperProvider.configure.
- * @param {{maxLoadedModels?: number, allowCrossOrigin?: boolean, voiceBaseUrl?: string}} options
+ * @param {{maxLoadedModels?: number, maxCachedVoices?: number, allowCrossOrigin?: boolean, voiceBaseUrl?: string}} options
  */
 export function configurePiper(options) {
     engine().configure(options);

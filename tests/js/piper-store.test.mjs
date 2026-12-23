@@ -162,6 +162,55 @@ const file = { url: "https://hf.example/m.onnx", sha256: sha(model), size: model
     assert.deepEqual(await store.loadFile(file, { caches: null, fetch: slow, stallTimeoutMs: 150 }), model, "slow but steady is fine");
 }
 
+// ---------- cache size: only the most recently used voices ----------
+{
+    const caches = new FakeCaches();
+    const voiceFiles = n => {
+        const m = enc.encode(`model ${n} `.repeat(50)), c = enc.encode(`{"n":${n}}`);
+        return {
+            model: { url: `https://hf.example/${n}.onnx`, sha256: sha(m), size: m.length, bytes: m },
+            config: { url: `https://hf.example/${n}.json`, sha256: sha(c), size: c.length, bytes: c }
+        };
+    };
+    const [a, b, c] = [1, 2, 3].map(voiceFiles);
+    const files = Object.fromEntries([a, b, c].flatMap(v => [[v.model.url, v.model.bytes], [v.config.url, v.config.bytes]]));
+    const fetch = fakeFetch(files);
+    const use = async (v, max, protect) => {
+        await store.loadFile(v.model, { caches, fetch });
+        await store.loadFile(v.config, { caches, fetch });
+        return store.retainRecentVoices({ model: v.model.sha256, config: v.config.sha256 }, max, caches, protect);
+    };
+    const cached = async () => (await (await caches.open(store.CACHE_NAME)).keys())
+        .map(r => r.url).filter(u => u.includes("/sha256/")).map(u => u.split("/").pop()).sort();
+    const hashes = (...vs) => vs.flatMap(v => [v.model.sha256, v.config.sha256]).sort();
+
+    assert.equal(store.DEFAULT_MAX_CACHED_VOICES, 1, "one voice by default");
+    assert.equal(await use(a, 1), 0);
+    assert.deepEqual(await cached(), hashes(a));
+    assert.equal(await use(b, 1), 2, "switching voices deletes the other one");
+    assert.deepEqual(await cached(), hashes(b));
+    // limit 2: the two most recent stay
+    await use(a, 2);
+    await use(c, 2);
+    assert.deepEqual(await cached(), hashes(a, c), "b dropped as least recently used");
+    await use(a, 2);
+    await use(b, 2);
+    assert.deepEqual(await cached(), hashes(a, b), "a was used more recently than c");
+    // files another load is writing right now are not deleted
+    await store.loadFile(c.model, { caches, fetch });
+    await use(a, 1, new Set([c.model.sha256]));
+    assert.deepEqual(await cached(), [...hashes(a), c.model.sha256].sort());
+    // a broken index is replaced, not fatal
+    const cache = await caches.open(store.CACHE_NAME);
+    await cache.put("https://blazorspeech.invalid/piper/index.json", new Response("not json"));
+    await use(b, 1);
+    assert.deepEqual(await cached(), hashes(b));
+    // pruneCache leaves the index alone
+    await store.pruneCache([], caches);
+    assert.ok((await cache.keys()).some(r => r.url.endsWith("index.json")));
+    assert.equal(await store.retainRecentVoices({ model: a.model.sha256, config: a.config.sha256 }, 1, null), 0, "no Cache API: nothing to do");
+}
+
 // ---------- voice config ----------
 const config = obj => enc.encode(JSON.stringify(obj));
 assert.equal(store.parseVoiceConfig(config({ audio: { sample_rate: 22050 }, espeak: { voice: "cs" }, num_speakers: 1 }), "c").espeak.voice, "cs");
